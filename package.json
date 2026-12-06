@@ -1,0 +1,22 @@
+{
+  "name": "stfms-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=apps/api run start:dev",
+    "build": "npm --workspace=apps/api run build",
+    "lint": "npm --workspace=apps/api run lint",
+    "typecheck": "npm --workspace=apps/api run typecheck",
+    "test": "npm --workspace=apps/api test",
+    "prisma:generate": "npm --workspace=apps/api run prisma:generate",
+    "prisma:validate": "npm --workspace=apps/api run prisma:validate",
+    "prisma:migrate": "npm --workspace=apps/api run prisma:migrate",
+    "seed": "npm --workspace=apps/api run seed",
+    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infra/docker-compose.yml down"
+  }
+}

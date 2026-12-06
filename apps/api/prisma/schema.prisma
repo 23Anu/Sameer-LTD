@@ -1,0 +1,719 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// Enums
+// ==========================================
+
+enum UserRole {
+  MAIN_ADMIN
+  BRANCH_ADMIN
+  SUPERVISOR
+  DRIVER
+  CONDUCTOR
+  ATTENDANT
+}
+
+enum DeviceStatus {
+  ACTIVE
+  PENDING
+  BLOCKED
+}
+
+enum AttendanceSource {
+  APP
+  MANUAL
+}
+
+enum AttendanceDayStatus {
+  PRESENT
+  HALF_DAY
+  LATE
+  ABSENT
+  LEAVE_PAID
+  LEAVE_UNPAID
+  WEEKLY_OFF
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum FaceCheckStatus {
+  SKIPPED
+  PASSED
+  FAILED
+}
+
+enum LeaveType {
+  CASUAL
+  SICK
+  UNPAID
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum DocumentOwnerType {
+  STAFF
+  BUS
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  LOCKED
+}
+
+enum SalaryAdjustmentKind {
+  ADVANCE
+  DEDUCTION
+  BONUS
+}
+
+enum BusStatus {
+  ACTIVE
+  MAINTENANCE
+  RETIRED
+}
+
+enum FeeFrequency {
+  MONTHLY
+  TERM
+  ONE_TIME
+}
+
+enum InstallmentStatus {
+  PENDING
+  PARTIAL
+  PAID
+  OVERDUE
+}
+
+enum PaymentStatus {
+  CREATED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum ReminderChannel {
+  SMS
+  INAPP
+  WHATSAPP
+}
+
+// ==========================================
+// Identity & Organization
+// ==========================================
+
+model Branch {
+  id        String   @id @default(uuid())
+  name      String
+  city      String
+  address   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  users       User[]
+  geofences   Geofence[]
+  shifts      Shift[]
+  leavePolicy LeavePolicy?
+  payrollRuns PayrollRun[]
+  buses       Bus[]
+  routes      Route[]
+  schools     School[]
+
+  @@map("branches")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  branchId     String    @map("branch_id")
+  role         UserRole
+  name         String
+  phone        String    @unique
+  email        String?   @unique
+  passwordHash String?   @map("password_hash")
+  isActive     Boolean   @default(true) @map("is_active")
+  joinedOn     DateTime  @default(now()) @map("joined_on") @db.Date
+  supervisorId String?   @map("supervisor_id")
+  deletedAt    DateTime? @map("deleted_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  branch              Branch               @relation(fields: [branchId], references: [id])
+  supervisor          User?                @relation("SupervisorTeam", fields: [supervisorId], references: [id])
+  subordinates        User[]               @relation("SupervisorTeam")
+  devices             Device[]
+  refreshTokens       RefreshToken[]
+  auditLogs           AuditLog[]           @relation("AuditActor")
+  staffGeofences      StaffGeofence[]
+  userShifts          UserShift[]
+  attendances         Attendance[]         @relation("StaffAttendance")
+  verifiedAttendances Attendance[]         @relation("AttendanceVerifier")
+  leaveBalances       LeaveBalance[]
+  leaves              Leave[]              @relation("StaffLeaves")
+  l1ApprovedLeaves    Leave[]              @relation("LeaveL1Approver")
+  overriddenLeaves    Leave[]              @relation("LeaveOverrider")
+  staffProfile        StaffProfile?
+  uploadedDocuments   Document[]           @relation("DocumentUploader")
+  assignments         Assignment[]
+  payrollRunsStarted  PayrollRun[]         @relation("PayrollRunner")
+  payrollRunsLocked   PayrollRun[]         @relation("PayrollLocker")
+  payrollItems        PayrollItem[]
+  salaryAdjustments   SalaryAdjustment[]   @relation("StaffAdjustments")
+  addedAdjustments    SalaryAdjustment[]   @relation("AdjustmentAdder")
+  filledFuelLogs      FuelLog[]            @relation("FuelFiller")
+  notifications       Notification[]
+
+  @@index([branchId, role])
+  @@map("users")
+}
+
+model Device {
+  id           String       @id @default(uuid())
+  userId       String       @map("user_id")
+  deviceId     String       @map("device_id")
+  model        String?
+  status       DeviceStatus @default(PENDING)
+  registeredAt DateTime     @default(now()) @map("registered_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, deviceId])
+  @@map("devices")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?  @map("actor_id")
+  action    String
+  entity    String
+  entityId  String   @map("entity_id")
+  before    Json?
+  after     Json?
+  ip        String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ==========================================
+// Geofence, Shifts & Attendance
+// ==========================================
+
+model Geofence {
+  id       String  @id @default(uuid())
+  branchId String  @map("branch_id")
+  name     String
+  lat      Float
+  lng      Float
+  radiusM  Int     @default(100) @map("radius_m")
+  schoolId String? @map("school_id")
+  isActive Boolean @default(true) @map("is_active")
+
+  branch         Branch          @relation(fields: [branchId], references: [id])
+  school         School?         @relation(fields: [schoolId], references: [id])
+  staffGeofences StaffGeofence[]
+  attendances    Attendance[]
+
+  @@index([branchId])
+  @@map("geofences")
+}
+
+model StaffGeofence {
+  userId     String @map("user_id")
+  geofenceId String @map("geofence_id")
+
+  user     User     @relation(fields: [userId], references: [id])
+  geofence Geofence @relation(fields: [geofenceId], references: [id])
+
+  @@id([userId, geofenceId])
+  @@map("staff_geofences")
+}
+
+model Shift {
+  id        String @id @default(uuid())
+  branchId  String @map("branch_id")
+  name      String
+  startTime String @map("start_time") // HH:mm in IST
+  endTime   String @map("end_time")   // HH:mm in IST
+  graceMin  Int    @default(30) @map("grace_min")
+
+  branch     Branch      @relation(fields: [branchId], references: [id])
+  userShifts UserShift[]
+
+  @@map("shifts")
+}
+
+model UserShift {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  shiftId       String    @map("shift_id")
+  effectiveFrom DateTime  @map("effective_from") @db.Date
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+
+  user  User  @relation(fields: [userId], references: [id])
+  shift Shift @relation(fields: [shiftId], references: [id])
+
+  @@index([userId, effectiveFrom])
+  @@map("user_shifts")
+}
+
+model Attendance {
+  id                 String              @id @default(uuid())
+  userId             String              @map("user_id")
+  date               DateTime            @db.Date // IST calendar date (Asia/Kolkata)
+  geofenceId         String?             @map("geofence_id")
+  checkInAt          DateTime?           @map("check_in_at")
+  checkInLat         Float?              @map("check_in_lat")
+  checkInLng         Float?              @map("check_in_lng")
+  checkInAccuracyM   Float?              @map("check_in_accuracy_m")
+  checkInSelfieKey   String?             @map("check_in_selfie_key")
+  checkInDistanceM   Float?              @map("check_in_distance_m")
+  checkInIdemKey     String?             @unique @map("check_in_idem_key")
+  checkOutAt         DateTime?           @map("check_out_at")
+  checkOutLat        Float?              @map("check_out_lat")
+  checkOutLng        Float?              @map("check_out_lng")
+  checkOutAccuracyM  Float?              @map("check_out_accuracy_m")
+  checkOutSelfieKey  String?             @map("check_out_selfie_key")
+  checkOutDistanceM  Float?              @map("check_out_distance_m")
+  checkOutIdemKey    String?             @unique @map("check_out_idem_key")
+  deviceId           String?             @map("device_id")
+  source             AttendanceSource    @default(APP)
+  dayStatus          AttendanceDayStatus @map("day_status")
+  verification       VerificationStatus  @default(PENDING)
+  verifiedBy         String?             @map("verified_by")
+  verifiedAt         DateTime?           @map("verified_at")
+  rejectReason       String?             @map("reject_reason")
+  manualReason       String?             @map("manual_reason")
+  faceCheck          FaceCheckStatus     @default(SKIPPED) @map("face_check")
+  flags              String[]            @default([])
+
+  user     User      @relation("StaffAttendance", fields: [userId], references: [id])
+  geofence Geofence? @relation(fields: [geofenceId], references: [id])
+  verifier User?     @relation("AttendanceVerifier", fields: [verifiedBy], references: [id])
+
+  @@unique([userId, date])
+  @@index([verification, date])
+  @@map("attendance")
+}
+
+// ==========================================
+// Leave Management
+// ==========================================
+
+model LeavePolicy {
+  id             String @id @default(uuid())
+  branchId       String @unique @map("branch_id")
+  paidPerYear    Int    @default(12) @map("paid_per_year")
+  minAdvanceDays Int    @default(1) @map("min_advance_days")
+
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@map("leave_policies")
+}
+
+model LeaveBalance {
+  userId    String  @map("user_id")
+  year      Int
+  paidTotal Decimal @default(12) @map("paid_total") @db.Decimal(5, 2)
+  paidUsed  Decimal @default(0) @map("paid_used") @db.Decimal(5, 2)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@id([userId, year])
+  @@map("leave_balances")
+}
+
+model Leave {
+  id            String      @id @default(uuid())
+  userId        String      @map("user_id")
+  type          LeaveType
+  fromDate      DateTime    @map("from_date") @db.Date
+  toDate        DateTime    @map("to_date") @db.Date
+  days          Decimal     @db.Decimal(5, 2)
+  reason        String
+  attachmentKey String?     @map("attachment_key")
+  status        LeaveStatus @default(PENDING)
+  l1By          String?     @map("l1_by")
+  l1At          DateTime?   @map("l1_at")
+  l1Remark      String?     @map("l1_remark")
+  overrideBy    String?     @map("override_by")
+  overrideAt    DateTime?   @map("override_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  user       User  @relation("StaffLeaves", fields: [userId], references: [id])
+  l1Approver User? @relation("LeaveL1Approver", fields: [l1By], references: [id])
+  overrider  User? @relation("LeaveOverrider", fields: [overrideBy], references: [id])
+
+  @@index([userId, status])
+  @@map("leaves")
+}
+
+// ==========================================
+// Staff Profiles, Documents & Assignments
+// ==========================================
+
+model StaffProfile {
+  userId             String    @id @map("user_id")
+  dob                DateTime? @db.Date
+  address            String?
+  licenseNo          String?   @map("license_no")
+  licenseExpiry      DateTime? @map("license_expiry") @db.Date
+  emergencyContact   String?   @map("emergency_contact")
+  monthlySalaryPaise Int       @map("monthly_salary_paise")
+  overtimeRatePaise  Int       @default(0) @map("overtime_rate_paise")
+  weeklyOffDay       Int       @default(0) @map("weekly_off_day") // 0 = Sunday
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("staff_profiles")
+}
+
+model Document {
+  id         String            @id @default(uuid())
+  ownerType  DocumentOwnerType @map("owner_type")
+  ownerId    String            @map("owner_id")
+  docType    String            @map("doc_type")
+  fileKey    String            @map("file_key")
+  expiryDate DateTime?         @map("expiry_date") @db.Date
+  uploadedBy String            @map("uploaded_by")
+  createdAt  DateTime          @default(now()) @map("created_at")
+
+  uploader User @relation("DocumentUploader", fields: [uploadedBy], references: [id])
+
+  @@index([ownerType, ownerId])
+  @@index([expiryDate])
+  @@map("documents")
+}
+
+model Assignment {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  busId         String    @map("bus_id")
+  routeId       String    @map("route_id")
+  effectiveFrom DateTime  @map("effective_from") @db.Date
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+
+  user  User  @relation(fields: [userId], references: [id])
+  bus   Bus   @relation(fields: [busId], references: [id])
+  route Route @relation(fields: [routeId], references: [id])
+
+  @@index([userId, effectiveFrom])
+  @@index([routeId, effectiveFrom])
+  @@map("assignments")
+}
+
+// ==========================================
+// Payroll
+// ==========================================
+
+model PayrollRun {
+  id       String           @id @default(uuid())
+  branchId String           @map("branch_id")
+  month    Int
+  year     Int
+  status   PayrollRunStatus @default(DRAFT)
+  runBy    String           @map("run_by")
+  lockedBy String?          @map("locked_by")
+  lockedAt DateTime?        @map("locked_at")
+
+  branch Branch        @relation(fields: [branchId], references: [id])
+  runner User          @relation("PayrollRunner", fields: [runBy], references: [id])
+  locker User?         @relation("PayrollLocker", fields: [lockedBy], references: [id])
+  items  PayrollItem[]
+
+  @@unique([branchId, month, year])
+  @@map("payroll_runs")
+}
+
+model PayrollItem {
+  id             String  @id @default(uuid())
+  runId          String  @map("run_id")
+  userId         String  @map("user_id")
+  paidDays       Decimal @map("paid_days") @db.Decimal(5, 2)
+  present        Int
+  halfDays       Int     @map("half_days")
+  paidLeave      Decimal @map("paid_leave") @db.Decimal(5, 2)
+  unpaidLeave    Decimal @map("unpaid_leave") @db.Decimal(5, 2)
+  absent         Int
+  grossPaise     Int     @map("gross_paise")
+  overtimePaise  Int     @default(0) @map("overtime_paise")
+  advancePaise   Int     @default(0) @map("advance_paise")
+  deductionPaise Int     @default(0) @map("deduction_paise")
+  netPaise       Int     @map("net_paise")
+  breakdown      Json
+  slipKey        String? @map("slip_key")
+
+  run  PayrollRun @relation(fields: [runId], references: [id])
+  user User       @relation(fields: [userId], references: [id])
+
+  @@unique([runId, userId])
+  @@map("payroll_items")
+}
+
+model SalaryAdjustment {
+  id          String               @id @default(uuid())
+  userId      String               @map("user_id")
+  month       Int
+  year        Int
+  kind        SalaryAdjustmentKind
+  amountPaise Int                  @map("amount_paise")
+  reason      String
+  addedBy     String               @map("added_by")
+
+  user  User @relation("StaffAdjustments", fields: [userId], references: [id])
+  adder User @relation("AdjustmentAdder", fields: [addedBy], references: [id])
+
+  @@index([userId, month, year])
+  @@map("salary_adjustments")
+}
+
+// ==========================================
+// Buses, Routes & Maintenance
+// ==========================================
+
+model Bus {
+  id         String    @id @default(uuid())
+  branchId   String    @map("branch_id")
+  regNo      String    @unique @map("reg_no")
+  model      String
+  capacity   Int
+  status     BusStatus @default(ACTIVE)
+  odometerKm Int       @default(0) @map("odometer_km")
+  deletedAt  DateTime? @map("deleted_at")
+
+  branch          Branch           @relation(fields: [branchId], references: [id])
+  routes          Route[]
+  assignments     Assignment[]
+  fuelLogs        FuelLog[]
+  maintenanceLogs MaintenanceLog[]
+
+  @@index([branchId])
+  @@map("buses")
+}
+
+model Route {
+  id         String  @id @default(uuid())
+  branchId   String  @map("branch_id")
+  schoolId   String  @map("school_id")
+  name       String
+  pickupTime String  @map("pickup_time")
+  dropTime   String  @map("drop_time")
+  busId      String? @map("bus_id")
+
+  branch      Branch       @relation(fields: [branchId], references: [id])
+  school      School       @relation(fields: [schoolId], references: [id])
+  bus         Bus?         @relation(fields: [busId], references: [id])
+  stops       RouteStop[]
+  assignments Assignment[]
+  students    Student[]
+
+  @@index([branchId, schoolId])
+  @@map("routes")
+}
+
+model RouteStop {
+  id      String @id @default(uuid())
+  routeId String @map("route_id")
+  seq     Int
+  name    String
+  lat     Float
+  lng     Float
+
+  route Route @relation(fields: [routeId], references: [id])
+
+  @@unique([routeId, seq])
+  @@map("route_stops")
+}
+
+model FuelLog {
+  id          String   @id @default(uuid())
+  busId       String   @map("bus_id")
+  date        DateTime @db.Date
+  litres      Decimal  @db.Decimal(8, 2)
+  amountPaise Int      @map("amount_paise")
+  odometerKm  Int      @map("odometer_km")
+  filledBy    String   @map("filled_by")
+  receiptKey  String?  @map("receipt_key")
+
+  bus    Bus  @relation(fields: [busId], references: [id])
+  filler User @relation("FuelFiller", fields: [filledBy], references: [id])
+
+  @@index([busId, date])
+  @@map("fuel_logs")
+}
+
+model MaintenanceLog {
+  id          String    @id @default(uuid())
+  busId       String    @map("bus_id")
+  date        DateTime  @db.Date
+  type        String
+  costPaise   Int       @map("cost_paise")
+  odometerKm  Int       @map("odometer_km")
+  notes       String?
+  nextDueDate DateTime? @map("next_due_date") @db.Date
+  nextDueKm   Int?      @map("next_due_km")
+
+  bus Bus @relation(fields: [busId], references: [id])
+
+  @@index([busId, date])
+  @@map("maintenance_logs")
+}
+
+// ==========================================
+// Schools, Students, Fees & Notifications
+// ==========================================
+
+model School {
+  id            String    @id @default(uuid())
+  branchId      String    @map("branch_id")
+  name          String
+  contactPerson String    @map("contact_person")
+  phone         String
+  address       String
+  deletedAt     DateTime? @map("deleted_at")
+
+  branch    Branch     @relation(fields: [branchId], references: [id])
+  geofences Geofence[]
+  routes    Route[]
+  students  Student[]
+  feePlans  FeePlan[]
+
+  @@index([branchId])
+  @@map("schools")
+}
+
+model Student {
+  id          String    @id @default(uuid())
+  schoolId    String    @map("school_id")
+  routeId     String?   @map("route_id")
+  name        String
+  class       String
+  section     String?
+  parentName  String    @map("parent_name")
+  parentPhone String    @map("parent_phone")
+  isActive    Boolean   @default(true) @map("is_active")
+  deletedAt   DateTime? @map("deleted_at")
+
+  school       School                  @relation(fields: [schoolId], references: [id])
+  route        Route?                  @relation(fields: [routeId], references: [id])
+  installments StudentFeeInstallment[]
+  payments     Payment[]
+  reminders    Reminder[]
+
+  @@index([schoolId, isActive])
+  @@map("students")
+}
+
+model FeePlan {
+  id           String       @id @default(uuid())
+  schoolId     String       @map("school_id")
+  name         String
+  totalPaise   Int          @map("total_paise")
+  installments Int
+  frequency    FeeFrequency
+
+  school            School                  @relation(fields: [schoolId], references: [id])
+  feeInstallments   StudentFeeInstallment[]
+
+  @@map("fee_plans")
+}
+
+model StudentFeeInstallment {
+  id          String            @id @default(uuid())
+  studentId   String            @map("student_id")
+  feePlanId   String            @map("fee_plan_id")
+  seq         Int
+  dueDate     DateTime          @map("due_date") @db.Date
+  amountPaise Int               @map("amount_paise")
+  paidPaise   Int               @default(0) @map("paid_paise")
+  status      InstallmentStatus @default(PENDING)
+
+  student   Student    @relation(fields: [studentId], references: [id])
+  feePlan   FeePlan    @relation(fields: [feePlanId], references: [id])
+  payments  Payment[]
+  reminders Reminder[]
+
+  @@unique([studentId, feePlanId, seq])
+  @@index([status, dueDate])
+  @@map("student_fee_installments")
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  installmentId     String        @map("installment_id")
+  studentId         String        @map("student_id")
+  razorpayOrderId   String?       @unique @map("razorpay_order_id")
+  razorpayPaymentId String?       @unique @map("razorpay_payment_id")
+  amountPaise       Int           @map("amount_paise")
+  status            PaymentStatus @default(CREATED)
+  paidAt            DateTime?     @map("paid_at")
+  receiptKey        String?       @map("receipt_key")
+  raw               Json?
+
+  installment StudentFeeInstallment @relation(fields: [installmentId], references: [id])
+  student     Student               @relation(fields: [studentId], references: [id])
+
+  @@index([studentId])
+  @@map("payments")
+}
+
+model Reminder {
+  id            String          @id @default(uuid())
+  studentId     String          @map("student_id")
+  installmentId String          @map("installment_id")
+  channel       ReminderChannel
+  status        String
+  sentAt        DateTime        @default(now()) @map("sent_at")
+  providerRef   String?         @map("provider_ref")
+
+  student     Student               @relation(fields: [studentId], references: [id])
+  installment StudentFeeInstallment @relation(fields: [installmentId], references: [id])
+
+  @@index([installmentId, sentAt])
+  @@map("reminders")
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  title     String
+  body      String
+  type      String
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
