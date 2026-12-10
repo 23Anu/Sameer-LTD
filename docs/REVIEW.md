@@ -180,3 +180,61 @@ Fees: keep the Preview approach from docs/07 for now (owner will decide later wh
 ## Rules
 Follow the tokens exactly, no new colours. No hardcoded user-facing strings. Run lint, typecheck, test,
 paste real output in HANDOFF.md, push, then STOP. Reviewer will say "D3 go".
+
+---
+
+# Review round 6 (commit 5426f47): D2 APPROVED with 4 fixes, then D3 GO
+
+Good: tokens match the design, 3 locale files with identical key sets (157 each), Devanagari font via
+@fontsource, branch switcher only for Main Admin, supervisor redirected away from blocked pages,
+dashboard/schools use assertBranchAccess, preview data isolated in one file, idempotent Pune seed.
+Reviewer limits: could not install web deps or run jest here, so lint/build/test results are from HANDOFF.md.
+
+## Fix first (small, do these at the start of the D3 work, one commit)
+1. Refresh-token race (real bug). `apiFetch` calls `tryRefreshToken` per failed request. Pages fire several
+   requests in parallel (attendance page loads list + users). When the 15-min access token expires, request A
+   rotates the refresh token, request B then sends the OLD token, gets 401, and the code calls
+   `setStoredAuth(null)`, which logs the user out in the middle of the demo. Make refresh single-flight
+   (one shared in-flight promise; other requests await it and retry with the new token) and only clear the
+   session if the refresh itself fails. Add a unit test: 3 parallel 401s cause exactly 1 refresh call.
+2. `apps/web/tsconfig.tsbuildinfo` is committed. `git rm --cached` it and add `*.tsbuildinfo` and
+   `next-env.d.ts` handling to .gitignore.
+3. Align the API with the owner's permission table (flow map): Supervisor has NO access to Dashboard/Schools.
+   Remove 'SUPERVISOR' from the `@Roles` of `GET /schools` and `GET /schools/:id/overview` (client-side
+   redirect alone is not security). Add a test that a supervisor gets 403.
+4. Document alert severity: design shows every non-overdue alert (3, 7, 14, 22 days) in amber. Map
+   `daysRemaining < 0 => danger`, `0..30 => warning`. Also filter the `documents` query by owner ids
+   in the DB query instead of loading all expiring documents and filtering in memory.
+
+## Notes for DECISIONS.md (add, do not fix now)
+- Tokens live in localStorage (XSS exposure). Accepted for the demo; consider httpOnly cookies for production.
+- Hindi/Marathi strings are machine-quality; a native speaker must review them before the client demo (D8).
+- Deploy: NEXT_PUBLIC_DEMO_MODE (web) and DEMO_MODE (API) must be set together.
+
+## D3 GO: Staff PWA at /staff (mobile-first), following docs/07_DESIGN_NOTES.md
+Screens M1 Login, M2 OTP, M3 Home, M4 Selfie, M5 Submitted, M6 Errors, M7 History, M11 Me (with the
+EN | हिं | मरा switcher). Leaves/Salary tabs stay as "coming soon" cards until D4/D5. Bell (M12) can be a
+disabled Preview until D4. Requirements:
+- Use the same token CSS variables. 56px primary button, 54px tabs, min font 14 body / 12 tab labels.
+  Do not draw a fake status bar or home indicator.
+- M3 button states: OUTSIDE AREA (disabled, shows distance) / CHECK IN / CHECK OUT / DONE, plus a status chip
+  (Pending / Approved / Rejected + reason). Data from `GET /attendance/today` and `GET /auth/me`.
+- Distance shown live on the client with Haversine is UX only; the server decides.
+- Camera: `getUserMedia({ video: { facingMode: 'user' } })`, live capture to canvas -> JPEG blob (<= 5 MB,
+  scale to ~1024px wide), NO file input. Stop the stream tracks on leave. Friendly errors for denied/no camera.
+- GPS: `watchPosition` with `enableHighAccuracy`. If accuracy > 50 m show M6 "weak GPS" with Retry (server limit is 50).
+- `device_id`: random UUID stored once in localStorage. `idem_key`: generate once per punch attempt and REUSE it
+  on retry of the same attempt (new key only for a new attempt). `mock_flag`: the browser cannot detect mock
+  GPS, send false and record that limit in DECISIONS.md.
+- DEMO helper (needed because real GPS will not be inside the Pune school geofence on the demo day): when
+  NEXT_PUBLIC_DEMO_MODE=true show a clearly labelled "Demo location" control with two options: "At school
+  gate" (uses the assigned geofence centre) and "Outside area" (a point ~500 m away). Label it with the
+  Preview pill, hide it completely when NEXT_PUBLIC_DEMO_MODE=false, and note in DECISIONS.md that the SERVER
+  still validates distance, accuracy and time exactly as before (this only replaces the browser GPS reading).
+- PWA: `manifest.webmanifest` (name, theme colour #1d4ed8, standalone, 192/512 icons), simple service worker is
+  optional; no offline queue. Camera and GPS need HTTPS or localhost; document how to test on a phone
+  (tunnel or deployed URL) in HANDOFF.md.
+- Verify end to end: staff check-in on /staff appears in the admin /attendance queue; outside area is blocked
+  with the server error shown in the selected language; rejected record shows the reason in M7.
+- Tests for the pure logic (distance/state machine, idem-key reuse, refresh single-flight). Run lint, typecheck,
+  test, build, paste real output in HANDOFF.md, push, then STOP.
