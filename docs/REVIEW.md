@@ -76,3 +76,54 @@ section above. Extra points for this round:
 - Keep the final response shape consistent: `{ code, message, details }` for errors.
 - Run lint, typecheck and tests, include real output in HANDOFF.md, then STOP.
   Do not start D2 until the reviewer says "D2 go".
+
+---
+
+# Review round 3 (commit 75b48a6): D1 — NOT approved yet, 1 blocker + 4 must-fix
+
+Good: signed-URL HMAC + timingSafeEqual + traversal guard, refresh tokens hashed and rotated,
+bulk-verify checks every id before updating, assertBranchAccess used on all entity routes,
+P2002 handled, idempotency replay, same login error for all failures, DEMO_MODE gate.
+Note: reviewer could not run the full jest suite (Prisma engines blocked in review sandbox),
+so test results below are from HANDOFF.md only. Please paste real `npm test` output again.
+
+## BLOCKER 1: mock_flag is always true (every real check-in is rejected as MOCK_LOCATION)
+`PunchAttendanceDto.mock_flag` uses `@Transform(({ value }) => value === true || value === 'true')`.
+main.ts has `enableImplicitConversion: true`, which converts the multipart string 'false'
+to boolean true BEFORE the Transform runs. Verified with a probe: 'false' => true.
+Fix: `@Transform(({ obj }) => obj.mock_flag === true || obj.mock_flag === 'true')`
+(probe with this: 'false' => false, 'true' => true). Add a unit test that runs the real
+ValidationPipe from main.ts (same options) on a multipart-style body with mock_flag 'false'
+and 'true'. Also add an e2e-style test that a normal inside-geofence check-in succeeds.
+Do the same check for any other boolean in multipart/query DTOs.
+
+## MUST FIX
+2. Self-approval: SUPERVISOR can check in AND verify / manual-mark their own attendance.
+   Block `actor.id === target user id` in verify, bulkVerify (any row) and createManual
+   for every role below MAIN_ADMIN. Tests for each.
+3. Check-out after approval: checkOut updates a row that may already be APPROVED/REJECTED
+   and can silently change dayStatus (e.g. to HALF_DAY) on an approved record.
+   On check-out: if verification != PENDING, set verification back to PENDING and clear
+   verifiedBy/verifiedAt/rejectReason, and write an audit log of that reset. Also block
+   check-out on a REJECTED row (supervisor must use manual attendance).
+4. createManual: reject future dates (IST today is the max), and add a `// TODO(D5)`
+   note in DECISIONS.md that manual edits must be blocked once payroll for that month is
+   LOCKED. Reason min length 3 is too weak; use 10.
+5. Trust proxy: throttling uses req.ip. On Render/Vercel everything arrives from the proxy IP,
+   so 5 logins/min would be shared by ALL users in the deployed demo. Add
+   `app.set('trust proxy', 1)` via the express adapter (env TRUST_PROXY=1) now, and mention
+   it in the D8 deploy notes.
+
+## SHOULD FIX (small)
+- Selfie: mimetype is client-declared. Add a magic-byte check (JPEG FF D8 FF, PNG 89 50 4E 47,
+  WEBP RIFF....WEBP) before saving. Also, if DB insert fails after upload, delete the object.
+- refresh(): make rotation atomic: `updateMany({ where: { id, revokedAt: null }, data })`
+  and fail if count is 0, so two parallel refreshes cannot both succeed.
+- A manual or leave row without checkInAt makes a later app check-in return
+  ALREADY_CHECKED_IN via P2002. Return a clearer code (ATTENDANCE_ALREADY_EXISTS).
+- Access tokens carry role/branch for 15 min even if the user is deactivated. Acceptable for
+  the demo; record it in DECISIONS.md.
+
+## After fixing
+Run lint, typecheck and `npm test`, paste the real output (suite and test counts) in
+HANDOFF.md, push, then STOP. Reviewer will re-check and then say "D2 go".
