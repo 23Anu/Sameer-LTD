@@ -9,8 +9,13 @@ import { BranchScopeGuard } from './common/guards/branch-scope.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { validateEnv } from './config/env.validation';
+import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { FilesModule } from './modules/files/files.module';
+import { GeofencesModule } from './modules/geofences/geofences.module';
 import { HealthModule } from './modules/health/health.module';
+import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -49,6 +54,11 @@ import { PrismaModule } from './prisma/prisma.module';
     CommonModule,
     AuditModule,
     HealthModule,
+    AuthModule,
+    UsersModule,
+    GeofencesModule,
+    AttendanceModule,
+    FilesModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

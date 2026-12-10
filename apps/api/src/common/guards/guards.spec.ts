@@ -1,5 +1,7 @@
 import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
 import { AuthUser } from '../types/auth-user.type';
 import { assertBranchAccess, BranchScopeGuard } from './branch-scope.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -25,15 +27,52 @@ function createMockContext(request: Record<string, unknown>, isPublic = false, r
   return { reflector, ctx };
 }
 
-describe('Global Guards (D0)', () => {
-  it('JwtAuthGuard allows @Public routes and rejects missing Bearer header', () => {
+describe('Global Guards (D1)', () => {
+  const mockJwtService = {
+    verifyAsync: jest.fn(),
+  } as unknown as JwtService;
+  const mockConfigService = {
+    get: jest.fn().mockReturnValue('test-jwt-secret'),
+  } as unknown as ConfigService;
+
+  it('JwtAuthGuard allows @Public routes and rejects missing Bearer header', async () => {
     const publicCase = createMockContext({}, true);
-    expect(new JwtAuthGuard(publicCase.reflector).canActivate(publicCase.ctx)).toBe(true);
+    await expect(
+      new JwtAuthGuard(publicCase.reflector, mockJwtService, mockConfigService).canActivate(
+        publicCase.ctx,
+      ),
+    ).resolves.toBe(true);
 
     const privateCase = createMockContext({ headers: {} }, false);
-    expect(() => new JwtAuthGuard(privateCase.reflector).canActivate(privateCase.ctx)).toThrow(
-      UnauthorizedException,
-    );
+    await expect(
+      new JwtAuthGuard(privateCase.reflector, mockJwtService, mockConfigService).canActivate(
+        privateCase.ctx,
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('JwtAuthGuard verifies Bearer JWT and attaches request.user', async () => {
+    (mockJwtService.verifyAsync as jest.Mock).mockResolvedValueOnce({
+      sub: 'u1',
+      branchId: 'branch-a',
+      role: 'SUPERVISOR',
+      name: 'Sup A',
+    });
+    const req: Record<string, unknown> = {
+      headers: { authorization: 'Bearer valid.jwt.token' },
+    };
+    const { reflector, ctx } = createMockContext(req, false);
+
+    await expect(
+      new JwtAuthGuard(reflector, mockJwtService, mockConfigService).canActivate(ctx),
+    ).resolves.toBe(true);
+    expect(req.user).toEqual({
+      id: 'u1',
+      branchId: 'branch-a',
+      role: 'SUPERVISOR',
+      name: 'Sup A',
+      deviceId: undefined,
+    });
   });
 
   it('RolesGuard enforces required roles and rejects unauthorized role', () => {

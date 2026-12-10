@@ -1,17 +1,27 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
-import { AuthUser } from '../types/auth-user.type';
+import { AuthUser, UserRole } from '../types/auth-user.type';
 
-/**
- * Global authentication guard skeleton (M0).
- * Full JWT signature verification and user hydration will be wired in M1.
- */
+interface JwtPayload {
+  sub: string;
+  branchId: string;
+  role: UserRole;
+  name: string;
+  deviceId?: string;
+}
+
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+  ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -25,7 +35,7 @@ export class JwtAuthGuard implements CanActivate {
       user?: AuthUser;
     }>();
 
-    // Allow already-populated user (e.g. unit tests) or require Bearer token
+    // Allow unit tests that pre-populate request.user
     if (request.user) {
       return true;
     }
@@ -38,10 +48,31 @@ export class JwtAuthGuard implements CanActivate {
       });
     }
 
-    // Token verification is implemented in M1 AuthModule
-    throw new UnauthorizedException({
-      code: 'AUTH_NOT_INITIALIZED',
-      message: 'JWT verification will be enabled in M1',
-    });
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token) {
+      throw new UnauthorizedException({
+        code: 'UNAUTHORIZED',
+        message: 'Missing or invalid authorization token',
+      });
+    }
+
+    try {
+      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
+        secret: this.configService.get<string>('JWT_SECRET'),
+      });
+      request.user = {
+        id: payload.sub,
+        branchId: payload.branchId,
+        role: payload.role,
+        name: payload.name,
+        deviceId: payload.deviceId,
+      };
+      return true;
+    } catch {
+      throw new UnauthorizedException({
+        code: 'UNAUTHORIZED',
+        message: 'Invalid or expired access token',
+      });
+    }
   }
 }
