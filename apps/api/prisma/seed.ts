@@ -18,7 +18,7 @@ function detId(prefix: string, index: number): string {
 }
 
 async function main(): Promise<void> {
-  console.log('Seeding STFMS demo database (D0 foundation)...');
+  console.log('Seeding STFMS demo database (D0 foundation, D6 skipped)...');
 
   const demoPasswordHash = await argon2.hash('Sameer@123');
   const currentYear = 2026;
@@ -328,26 +328,8 @@ async function main(): Promise<void> {
     skipDuplicates: true,
   });
 
-  // 8. Students (300: 30 per school)
-  await prisma.student.createMany({
-    data: Array.from({ length: 300 }, (_, i) => {
-      const route = routesData[i % routesData.length];
-      return {
-        id: detId('60000000', i + 1),
-        schoolId: route.schoolId,
-        routeId: route.routeId,
-        name: `Student ${i + 1}`,
-        class: `${(i % 10) + 1}`,
-        section: i % 2 === 0 ? 'A' : 'B',
-        parentName: `Parent ${i + 1}`,
-        parentPhone: `+91970000${String(1000 + i)}`,
-        isActive: true,
-      };
-    }),
-    skipDuplicates: true,
-  });
-
-  console.log('Seed completed: 2 branches, 10 schools, 20 buses/routes, 40 staff, 300 students.');
+  // Note: D6 (students, fee plans, installments, payments, reminders) is deferred.
+  console.log('Seed completed: 2 branches, 10 schools, 20 buses/routes, 40 staff (D6 skipped).');
 }
 
 main()

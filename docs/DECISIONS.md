@@ -39,3 +39,20 @@ This file records design choices made during implementation where specs leave de
 - **Demo Login (`DEMO_MODE`):** Controlled by `DEMO_MODE=true` (disabled when `false`). Staff login accepts fixed OTP `123456`; device binding logs the device ID on first login without blocking in demo mode.
 - **Staff PWA instead of Flutter:** `apps/web` serves both Admin Desktop UI and `/staff` mobile-first PWA; `apps/mobile` remains an empty placeholder for the production phase.
 
+## 7. Scope Overrides (D6 Deferred + Multilingual + Mobile UI Rules)
+- **D6 deferred, UI hidden, tables kept:**
+  - Milestone D6 (students, fees, Razorpay, reminders) is skipped for the initial demo showcase.
+  - Database schema (`students`, `fee_plans`, `student_fee_installments`, `payments`, `reminders`) and existing migrations are kept untouched so D6 can be enabled later without destructive migrations.
+  - Seed script skips seeding students/fees.
+  - Web UI hides Students/Fees tabs, "Pending Fees" KPI, and school card "Due" amounts.
+  - Active milestone order: **D0, D1, D2, D3, D4, D5, D7, D8**.
+- **Multilingual from day 1 (`en`, `hi`, `mr`):**
+  - Web & Staff PWA use `next-intl` with `messages/en.json`, `messages/hi.json`, `messages/mr.json` and zero hardcoded UI text.
+  - Language switcher present in Admin top bar and Staff PWA Login + Home.
+  - Typography: `Noto Sans Devanagari` loaded for clean Hindi/Marathi rendering.
+  - Formatting: dates in IST (`Asia/Kolkata`), currency/numbers in `en-IN`.
+  - Status chips localized in all 3 languages with consistent colors (green = approved/active, amber = pending, red = rejected/late/uncovered).
+  - Translation priority: Staff PWA translated first, then Admin Panel.
+- **UI Ergonomics:** Clean, simple layouts with minimum `56px` tap targets on mobile (`/staff`).
+
+
