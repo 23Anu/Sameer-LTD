@@ -53,6 +53,10 @@ This file records design choices made during implementation where specs leave de
   - Formatting: dates in IST (`Asia/Kolkata`), currency/numbers in `en-IN`.
   - Status chips localized in all 3 languages with consistent colors (green = approved/active, amber = pending, red = rejected/late/uncovered).
   - Translation priority: Staff PWA translated first, then Admin Panel.
-- **UI Ergonomics:** Clean, simple layouts with minimum `56px` tap targets on mobile (`/staff`).
+- **UI Ergonomics & Localization Rules:**
+  - Clean and simple layouts across Admin & Mobile PWA.
+  - Mobile (`/staff`): minimum `56px` tap targets, one task per screen (`ek screen pe ek kaam`), both icon + text labels on actions/tabs.
+  - Admin Web: sidebar + table-first layout, minimal color palette, larger readable typography (`bada font`).
+  - Empty states and error messages localized across all 3 languages (`en`, `hi`, `mr`).
 
 

@@ -1,6 +1,7 @@
 import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { BranchScopeGuard } from './branch-scope.guard';
+import { AuthUser } from '../types/auth-user.type';
+import { assertBranchAccess, BranchScopeGuard } from './branch-scope.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RolesGuard } from './roles.guard';
 
@@ -24,7 +25,7 @@ function createMockContext(request: Record<string, unknown>, isPublic = false, r
   return { reflector, ctx };
 }
 
-describe('Global Guards (M0)', () => {
+describe('Global Guards (D0)', () => {
   it('JwtAuthGuard allows @Public routes and rejects missing Bearer header', () => {
     const publicCase = createMockContext({}, true);
     expect(new JwtAuthGuard(publicCase.reflector).canActivate(publicCase.ctx)).toBe(true);
@@ -53,6 +54,16 @@ describe('Global Guards (M0)', () => {
     );
   });
 
+  it('BranchScopeGuard fails closed when user is missing on protected routes', () => {
+    const unauth = createMockContext({}, false);
+    expect(() => new BranchScopeGuard(unauth.reflector).canActivate(unauth.ctx)).toThrow(
+      UnauthorizedException,
+    );
+
+    const publicRoute = createMockContext({}, true);
+    expect(new BranchScopeGuard(publicRoute.reflector).canActivate(publicRoute.ctx)).toBe(true);
+  });
+
   it('BranchScopeGuard blocks cross-branch access for non-MAIN_ADMIN and allows MAIN_ADMIN', () => {
     const supervisorCrossBranch = createMockContext({
       user: { id: 'u1', branchId: 'branch-a', role: 'SUPERVISOR', name: 'Sup A' },
@@ -69,5 +80,19 @@ describe('Global Guards (M0)', () => {
     const mainAdminCase = createMockContext(mainAdminRequest);
     expect(new BranchScopeGuard(mainAdminCase.reflector).canActivate(mainAdminCase.ctx)).toBe(true);
     expect(mainAdminRequest.scopedBranchId).toBe('branch-b');
+  });
+
+  it('assertBranchAccess enforces entity-level branch scoping', () => {
+    const supA: AuthUser = { id: 'u1', branchId: 'branch-a', role: 'SUPERVISOR', name: 'Sup A' };
+    const mainAdmin: AuthUser = {
+      id: 'admin',
+      branchId: 'branch-a',
+      role: 'MAIN_ADMIN',
+      name: 'Owner',
+    };
+
+    expect(() => assertBranchAccess(supA, 'branch-b')).toThrow(ForbiddenException);
+    expect(() => assertBranchAccess(supA, 'branch-a')).not.toThrow();
+    expect(() => assertBranchAccess(mainAdmin, 'branch-b')).not.toThrow();
   });
 });

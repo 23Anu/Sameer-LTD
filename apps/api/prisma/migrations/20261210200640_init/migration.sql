@@ -52,7 +52,7 @@ CREATE TABLE "branches" (
     "name" TEXT NOT NULL,
     "city" TEXT NOT NULL,
     "address" TEXT NOT NULL,
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "branches_pkey" PRIMARY KEY ("id")
 );
@@ -69,8 +69,8 @@ CREATE TABLE "users" (
     "is_active" BOOLEAN NOT NULL DEFAULT true,
     "joined_on" DATE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "supervisor_id" TEXT,
-    "deleted_at" TIMESTAMP(3),
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "deleted_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "users_pkey" PRIMARY KEY ("id")
 );
@@ -82,7 +82,7 @@ CREATE TABLE "devices" (
     "device_id" TEXT NOT NULL,
     "model" TEXT,
     "status" "DeviceStatus" NOT NULL DEFAULT 'PENDING',
-    "registered_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "registered_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "devices_pkey" PRIMARY KEY ("id")
 );
@@ -92,8 +92,8 @@ CREATE TABLE "refresh_tokens" (
     "id" TEXT NOT NULL,
     "user_id" TEXT NOT NULL,
     "token_hash" TEXT NOT NULL,
-    "expires_at" TIMESTAMP(3) NOT NULL,
-    "revoked_at" TIMESTAMP(3),
+    "expires_at" TIMESTAMPTZ(3) NOT NULL,
+    "revoked_at" TIMESTAMPTZ(3),
 
     CONSTRAINT "refresh_tokens_pkey" PRIMARY KEY ("id")
 );
@@ -108,7 +108,7 @@ CREATE TABLE "audit_logs" (
     "before" JSONB,
     "after" JSONB,
     "ip" TEXT,
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "audit_logs_pkey" PRIMARY KEY ("id")
 );
@@ -164,14 +164,14 @@ CREATE TABLE "attendance" (
     "user_id" TEXT NOT NULL,
     "date" DATE NOT NULL,
     "geofence_id" TEXT,
-    "check_in_at" TIMESTAMP(3),
+    "check_in_at" TIMESTAMPTZ(3),
     "check_in_lat" DOUBLE PRECISION,
     "check_in_lng" DOUBLE PRECISION,
     "check_in_accuracy_m" DOUBLE PRECISION,
     "check_in_selfie_key" TEXT,
     "check_in_distance_m" DOUBLE PRECISION,
     "check_in_idem_key" TEXT,
-    "check_out_at" TIMESTAMP(3),
+    "check_out_at" TIMESTAMPTZ(3),
     "check_out_lat" DOUBLE PRECISION,
     "check_out_lng" DOUBLE PRECISION,
     "check_out_accuracy_m" DOUBLE PRECISION,
@@ -183,7 +183,7 @@ CREATE TABLE "attendance" (
     "day_status" "AttendanceDayStatus" NOT NULL,
     "verification" "VerificationStatus" NOT NULL DEFAULT 'PENDING',
     "verified_by" TEXT,
-    "verified_at" TIMESTAMP(3),
+    "verified_at" TIMESTAMPTZ(3),
     "reject_reason" TEXT,
     "manual_reason" TEXT,
     "face_check" "FaceCheckStatus" NOT NULL DEFAULT 'SKIPPED',
@@ -224,11 +224,11 @@ CREATE TABLE "leaves" (
     "attachment_key" TEXT,
     "status" "LeaveStatus" NOT NULL DEFAULT 'PENDING',
     "l1_by" TEXT,
-    "l1_at" TIMESTAMP(3),
+    "l1_at" TIMESTAMPTZ(3),
     "l1_remark" TEXT,
     "override_by" TEXT,
-    "override_at" TIMESTAMP(3),
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "override_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "leaves_pkey" PRIMARY KEY ("id")
 );
@@ -257,7 +257,7 @@ CREATE TABLE "documents" (
     "file_key" TEXT NOT NULL,
     "expiry_date" DATE,
     "uploaded_by" TEXT NOT NULL,
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "documents_pkey" PRIMARY KEY ("id")
 );
@@ -283,7 +283,7 @@ CREATE TABLE "payroll_runs" (
     "status" "PayrollRunStatus" NOT NULL DEFAULT 'DRAFT',
     "run_by" TEXT NOT NULL,
     "locked_by" TEXT,
-    "locked_at" TIMESTAMP(3),
+    "locked_at" TIMESTAMPTZ(3),
 
     CONSTRAINT "payroll_runs_pkey" PRIMARY KEY ("id")
 );
@@ -333,7 +333,7 @@ CREATE TABLE "buses" (
     "capacity" INTEGER NOT NULL,
     "status" "BusStatus" NOT NULL DEFAULT 'ACTIVE',
     "odometer_km" INTEGER NOT NULL DEFAULT 0,
-    "deleted_at" TIMESTAMP(3),
+    "deleted_at" TIMESTAMPTZ(3),
 
     CONSTRAINT "buses_pkey" PRIMARY KEY ("id")
 );
@@ -400,7 +400,7 @@ CREATE TABLE "schools" (
     "contact_person" TEXT NOT NULL,
     "phone" TEXT NOT NULL,
     "address" TEXT NOT NULL,
-    "deleted_at" TIMESTAMP(3),
+    "deleted_at" TIMESTAMPTZ(3),
 
     CONSTRAINT "schools_pkey" PRIMARY KEY ("id")
 );
@@ -416,7 +416,7 @@ CREATE TABLE "students" (
     "parent_name" TEXT NOT NULL,
     "parent_phone" TEXT NOT NULL,
     "is_active" BOOLEAN NOT NULL DEFAULT true,
-    "deleted_at" TIMESTAMP(3),
+    "deleted_at" TIMESTAMPTZ(3),
 
     CONSTRAINT "students_pkey" PRIMARY KEY ("id")
 );
@@ -456,7 +456,7 @@ CREATE TABLE "payments" (
     "razorpay_payment_id" TEXT,
     "amount_paise" INTEGER NOT NULL,
     "status" "PaymentStatus" NOT NULL DEFAULT 'CREATED',
-    "paid_at" TIMESTAMP(3),
+    "paid_at" TIMESTAMPTZ(3),
     "receipt_key" TEXT,
     "raw" JSONB,
 
@@ -470,7 +470,7 @@ CREATE TABLE "reminders" (
     "installment_id" TEXT NOT NULL,
     "channel" "ReminderChannel" NOT NULL,
     "status" TEXT NOT NULL,
-    "sent_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "sent_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "provider_ref" TEXT,
 
     CONSTRAINT "reminders_pkey" PRIMARY KEY ("id")
@@ -483,8 +483,8 @@ CREATE TABLE "notifications" (
     "title" TEXT NOT NULL,
     "body" TEXT NOT NULL,
     "type" TEXT NOT NULL,
-    "read_at" TIMESTAMP(3),
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "read_at" TIMESTAMPTZ(3),
+    "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "notifications_pkey" PRIMARY KEY ("id")
 );

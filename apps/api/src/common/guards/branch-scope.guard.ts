@@ -1,11 +1,35 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AuthUser } from '../types/auth-user.type';
 
 /**
- * Enforces branch data scoping:
- * - MAIN_ADMIN can access any branch (optionally filtered via query/body branchId).
+ * Shared service-layer helper for entity-scoped routes (e.g. /attendance/:id/verify,
+ * /leaves/:id/approve, /payroll/runs/:id) where branchId is on the DB row rather than
+ * in request query/body/params.
+ */
+export function assertBranchAccess(actor: AuthUser, entityBranchId: string): void {
+  if (actor.role === 'MAIN_ADMIN') {
+    return;
+  }
+  if (actor.branchId !== entityBranchId) {
+    throw new ForbiddenException({
+      code: 'FORBIDDEN_BRANCH',
+      message: 'Access to another branch is forbidden',
+    });
+  }
+}
+
+/**
+ * Enforces branch data scoping (fail-closed):
+ * - Missing `request.user` on non-@Public() routes throws 401 UNAUTHORIZED.
+ * - MAIN_ADMIN can access any branch (optionally filtered via query/body/params branchId).
  * - All other roles are pinned to `user.branchId` and receive 403 FORBIDDEN_BRANCH
  *   if they explicitly request a different branchId.
  */
@@ -32,7 +56,10 @@ export class BranchScopeGuard implements CanActivate {
 
     const user = request.user;
     if (!user) {
-      return true;
+      throw new UnauthorizedException({
+        code: 'UNAUTHORIZED',
+        message: 'Authentication required',
+      });
     }
 
     if (user.role === 'MAIN_ADMIN') {

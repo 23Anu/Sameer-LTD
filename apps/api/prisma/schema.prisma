@@ -123,7 +123,7 @@ model Branch {
   name      String
   city      String
   address   String
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   users       User[]
   geofences   Geofence[]
@@ -148,8 +148,8 @@ model User {
   isActive     Boolean   @default(true) @map("is_active")
   joinedOn     DateTime  @default(now()) @map("joined_on") @db.Date
   supervisorId String?   @map("supervisor_id")
-  deletedAt    DateTime? @map("deleted_at")
-  createdAt    DateTime  @default(now()) @map("created_at")
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   branch              Branch               @relation(fields: [branchId], references: [id])
   supervisor          User?                @relation("SupervisorTeam", fields: [supervisorId], references: [id])
@@ -186,7 +186,7 @@ model Device {
   deviceId     String       @map("device_id")
   model        String?
   status       DeviceStatus @default(PENDING)
-  registeredAt DateTime     @default(now()) @map("registered_at")
+  registeredAt DateTime     @default(now()) @map("registered_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id])
 
@@ -198,8 +198,8 @@ model RefreshToken {
   id        String    @id @default(uuid())
   userId    String    @map("user_id")
   tokenHash String    @map("token_hash")
-  expiresAt DateTime  @map("expires_at")
-  revokedAt DateTime? @map("revoked_at")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id])
 
@@ -216,7 +216,7 @@ model AuditLog {
   before    Json?
   after     Json?
   ip        String?
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   actor User? @relation("AuditActor", fields: [actorId], references: [id])
 
@@ -292,14 +292,14 @@ model Attendance {
   userId             String              @map("user_id")
   date               DateTime            @db.Date // IST calendar date (Asia/Kolkata)
   geofenceId         String?             @map("geofence_id")
-  checkInAt          DateTime?           @map("check_in_at")
+  checkInAt          DateTime?           @map("check_in_at") @db.Timestamptz(3)
   checkInLat         Float?              @map("check_in_lat")
   checkInLng         Float?              @map("check_in_lng")
   checkInAccuracyM   Float?              @map("check_in_accuracy_m")
   checkInSelfieKey   String?             @map("check_in_selfie_key")
   checkInDistanceM   Float?              @map("check_in_distance_m")
   checkInIdemKey     String?             @unique @map("check_in_idem_key")
-  checkOutAt         DateTime?           @map("check_out_at")
+  checkOutAt         DateTime?           @map("check_out_at") @db.Timestamptz(3)
   checkOutLat        Float?              @map("check_out_lat")
   checkOutLng        Float?              @map("check_out_lng")
   checkOutAccuracyM  Float?              @map("check_out_accuracy_m")
@@ -311,7 +311,7 @@ model Attendance {
   dayStatus          AttendanceDayStatus @map("day_status")
   verification       VerificationStatus  @default(PENDING)
   verifiedBy         String?             @map("verified_by")
-  verifiedAt         DateTime?           @map("verified_at")
+  verifiedAt         DateTime?           @map("verified_at") @db.Timestamptz(3)
   rejectReason       String?             @map("reject_reason")
   manualReason       String?             @map("manual_reason")
   faceCheck          FaceCheckStatus     @default(SKIPPED) @map("face_check")
@@ -364,11 +364,11 @@ model Leave {
   attachmentKey String?     @map("attachment_key")
   status        LeaveStatus @default(PENDING)
   l1By          String?     @map("l1_by")
-  l1At          DateTime?   @map("l1_at")
+  l1At          DateTime?   @map("l1_at") @db.Timestamptz(3)
   l1Remark      String?     @map("l1_remark")
   overrideBy    String?     @map("override_by")
-  overrideAt    DateTime?   @map("override_at")
-  createdAt     DateTime    @default(now()) @map("created_at")
+  overrideAt    DateTime?   @map("override_at") @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user       User  @relation("StaffLeaves", fields: [userId], references: [id])
   l1Approver User? @relation("LeaveL1Approver", fields: [l1By], references: [id])
@@ -406,7 +406,7 @@ model Document {
   fileKey    String            @map("file_key")
   expiryDate DateTime?         @map("expiry_date") @db.Date
   uploadedBy String            @map("uploaded_by")
-  createdAt  DateTime          @default(now()) @map("created_at")
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   uploader User @relation("DocumentUploader", fields: [uploadedBy], references: [id])
 
@@ -444,7 +444,7 @@ model PayrollRun {
   status   PayrollRunStatus @default(DRAFT)
   runBy    String           @map("run_by")
   lockedBy String?          @map("locked_by")
-  lockedAt DateTime?        @map("locked_at")
+  lockedAt DateTime?        @map("locked_at") @db.Timestamptz(3)
 
   branch Branch        @relation(fields: [branchId], references: [id])
   runner User          @relation("PayrollRunner", fields: [runBy], references: [id])
@@ -509,7 +509,7 @@ model Bus {
   capacity   Int
   status     BusStatus @default(ACTIVE)
   odometerKm Int       @default(0) @map("odometer_km")
-  deletedAt  DateTime? @map("deleted_at")
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   branch          Branch           @relation(fields: [branchId], references: [id])
   routes          Route[]
@@ -600,7 +600,7 @@ model School {
   contactPerson String    @map("contact_person")
   phone         String
   address       String
-  deletedAt     DateTime? @map("deleted_at")
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   branch    Branch     @relation(fields: [branchId], references: [id])
   geofences Geofence[]
@@ -622,7 +622,7 @@ model Student {
   parentName  String    @map("parent_name")
   parentPhone String    @map("parent_phone")
   isActive    Boolean   @default(true) @map("is_active")
-  deletedAt   DateTime? @map("deleted_at")
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   school       School                  @relation(fields: [schoolId], references: [id])
   route        Route?                  @relation(fields: [routeId], references: [id])
@@ -676,7 +676,7 @@ model Payment {
   razorpayPaymentId String?       @unique @map("razorpay_payment_id")
   amountPaise       Int           @map("amount_paise")
   status            PaymentStatus @default(CREATED)
-  paidAt            DateTime?     @map("paid_at")
+  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(3)
   receiptKey        String?       @map("receipt_key")
   raw               Json?
 
@@ -693,7 +693,7 @@ model Reminder {
   installmentId String          @map("installment_id")
   channel       ReminderChannel
   status        String
-  sentAt        DateTime        @default(now()) @map("sent_at")
+  sentAt        DateTime        @default(now()) @map("sent_at") @db.Timestamptz(3)
   providerRef   String?         @map("provider_ref")
 
   student     Student               @relation(fields: [studentId], references: [id])
@@ -709,8 +709,8 @@ model Notification {
   title     String
   body      String
   type      String
-  readAt    DateTime? @map("read_at")
-  createdAt DateTime  @default(now()) @map("created_at")
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id])
 
