@@ -43,7 +43,7 @@ body 13-14, helper 12-13, eyebrow 10-11 bold uppercase +1px tracking, KPI value 
   OUTSIDE AREA (disabled, warning/danger tint, show distance) -> CHECK IN -> CHECK OUT -> DONE
   (success tint, show "Pending verification" / "Approved" chip).
 - All data comes from the API (`/attendance/today`, `/auth/me`). The Figma texts (Ravi, MP 09 FA 2147,
-  Morning shift 07:00-09:30) are placeholders.
+  Indore branch, Morning shift 07:00-09:30) are placeholders. The real city is Pune.
 
 ## Admin web, based on W1
 - Left sidebar 240px: brand block, group labels OPERATIONS (Dashboard, Schools, Staff, Attendance,

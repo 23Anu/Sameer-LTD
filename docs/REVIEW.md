@@ -153,18 +153,20 @@ Only M3 (staff home) and W1 (dashboard) are designed, plus a feature flow map. B
 screen in the same style from the tokens. Use the flow-map screen numbers (M1-M12, W0-W10).
 
 ## Data must match the design: update the seed (idempotent, run twice)
-The design is for an INDORE operation, the seed is Pune. Change the seed to match the design:
-- Branch name(s): keep 2 branches, e.g. "Indore East" and "Indore West" (or one "Indore" plus one other);
-  Main Admin sees all 10 schools via an "All branches" option in the switcher.
-- School names from the design: Anuj School, Silver Oak Academy, Indore Central School, Lotus Valley School,
-  Sunrise Public School, Greenfield Academy, Vidya Niketan, Horizon International, Sharda Vidya Mandir,
-  Little Steps School. Bus plates `MP 09 FA ####`. Geofence coordinates near Indore (22.72, 75.86).
+OWNER DECISION: the city is PUNE, not Indore. The "Indore branch", "MP 09" plates and Indore text in
+the Figma are placeholders. Keep the Pune seed (branches Pune East / Pune West, MH12 plates, Pune
+coordinates around 18.52, 73.86) and the branch names from the API, never hardcode a city.
+Take only these things from the design:
+- School names: Anuj School, Silver Oak Academy, Indore Central School -> rename to "Pune Central School",
+  Lotus Valley School, Sunrise Public School, Greenfield Academy, Vidya Niketan, Horizon International,
+  Sharda Vidya Mandir, Little Steps School. 5 schools per branch.
 - Buses per school like the design (3,3,2,2,2,2,2,2,1,1 = 20 buses). Keep exactly one driver per route so the
-  leave-gap demo works. Staff names Indian, include "Ravi Sharma" (driver) and "Imran Khan", "Mahesh Verma".
-- Seed documents so the alerts work: Ravi Sharma's licence overdue, bus insurance in 3 and 14 days,
-  Imran Khan licence in 7 days, Mahesh Verma licence in 22 days (relative to the seed run date).
+  leave-gap demo works. Staff names Indian, include "Ravi Sharma" (driver), "Imran Khan", "Mahesh Verma".
+- Seed documents so the alerts work: Ravi Sharma's licence overdue, a bus insurance in 3 days and one in
+  14 days, Imran Khan licence in 7 days, Mahesh Verma licence in 22 days (relative to the seed run date).
   Keep the demo shift 06:30-14:30 (the design's 07:00-09:30 would be marked HALF_DAY by the <4h rule).
 - One month of attendance history and a few attendance rows today (some PENDING) so W3 has data.
+Fees: keep the Preview approach from docs/07 for now (owner will decide later whether to hide them).
 
 ## D2 scope (backend + web). New API is needed, D1 has none of these:
 - `GET /dashboard/summary` (role-scoped): staff present/total, pending verifications, leaves today,
