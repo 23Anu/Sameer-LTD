@@ -21,7 +21,6 @@ describe('AuthService (D1)', () => {
       refreshToken: {
         create: jest.fn().mockResolvedValue({}),
         findFirst: jest.fn(),
-        update: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
@@ -104,7 +103,7 @@ describe('AuthService (D1)', () => {
     );
   });
 
-  it('stores hashed refresh tokens, rotates on refresh, and revokes on logout', async () => {
+  it('stores hashed refresh tokens, rotates atomically on refresh, and revokes on logout', async () => {
     const { service, prisma } = createAuthService(true);
 
     const rawToken = 'raw-refresh-token-value';
@@ -131,9 +130,9 @@ describe('AuthService (D1)', () => {
     const refreshed = await service.refresh(rawToken);
     expect(refreshed.accessToken).toBe('signed.jwt.token');
     expect(refreshed.refreshToken).not.toBe(rawToken);
-    expect(prisma.refreshToken.update).toHaveBeenCalledWith(
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'rt-1' },
+        where: { id: 'rt-1', revokedAt: null },
         data: expect.objectContaining({ revokedAt: expect.any(Date) }),
       }),
     );
@@ -146,7 +145,35 @@ describe('AuthService (D1)', () => {
     );
 
     await service.logout(refreshed.refreshToken);
-    expect(prisma.refreshToken.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails atomic refresh when concurrent call already revoked token (count === 0)', async () => {
+    const { service, prisma } = createAuthService(true);
+    const rawToken = 'race-token-value';
+    const rawHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    (prisma.refreshToken.findFirst as jest.Mock).mockResolvedValueOnce({
+      id: 'rt-race',
+      userId: 'u1',
+      tokenHash: rawHash,
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      user: {
+        id: 'u1',
+        branchId: 'b1',
+        role: UserRole.DRIVER,
+        name: 'Driver 1',
+        phone: '+919811001000',
+        email: null,
+        isActive: true,
+        deletedAt: null,
+      },
+    });
+    (prisma.refreshToken.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 });
+
+    await expect(service.refresh(rawToken)).rejects.toThrow(UnauthorizedException);
+    expect(prisma.refreshToken.create).not.toHaveBeenCalled();
   });
 
   it('records device_id on staff OTP login without blocking in demo mode', async () => {

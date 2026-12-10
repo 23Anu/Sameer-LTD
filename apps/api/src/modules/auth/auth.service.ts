@@ -165,10 +165,16 @@ export class AuthService {
     const newExpiresAt = this.computeRefreshExpiry(now);
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.refreshToken.update({
-        where: { id: existing.id },
+      const revoked = await tx.refreshToken.updateMany({
+        where: { id: existing.id, revokedAt: null },
         data: { revokedAt: now },
       });
+      if (revoked.count === 0) {
+        throw new UnauthorizedException({
+          code: 'INVALID_REFRESH_TOKEN',
+          message: 'Invalid or expired refresh token',
+        });
+      }
       await tx.refreshToken.create({
         data: {
           userId: existing.userId,

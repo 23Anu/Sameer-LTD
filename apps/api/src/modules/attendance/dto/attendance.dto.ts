@@ -42,7 +42,12 @@ export class PunchAttendanceDto {
   accuracy!: number;
 
   @ApiProperty({ example: false })
-  @Transform(({ value }) => value === true || value === 'true')
+  @Transform(({ obj }) => {
+    const raw = (obj as Record<string, unknown>)?.mock_flag;
+    if (raw === true || raw === 'true') return true;
+    if (raw === false || raw === 'false') return false;
+    return raw;
+  })
   @IsBoolean()
   mock_flag!: boolean;
 
@@ -101,7 +106,7 @@ export class ManualAttendanceDto {
 
   @ApiProperty({ example: 'Driver phone battery died; verified by depot supervisor' })
   @IsString()
-  @MinLength(3)
+  @MinLength(10)
   reason!: string;
 
   @ApiPropertyOptional({ example: '06:30' })

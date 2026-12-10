@@ -9,9 +9,12 @@ import { AttendanceDayStatus, Prisma, VerificationStatus } from '@prisma/client'
 import { FaceVerificationService } from '../../common/interfaces/face-verification.service.interface';
 import { StorageService } from '../../common/interfaces/storage.service.interface';
 import { AuthUser } from '../../common/types/auth-user.type';
+import { getIstDateString } from '../../common/utils/date.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AttendanceService, MAX_SELFIE_BYTES } from './attendance.service';
+
+const VALID_JPEG_BUFFER = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
 
 function makeFile(overrides: Partial<Express.Multer.File> = {}): Express.Multer.File {
   return {
@@ -19,8 +22,8 @@ function makeFile(overrides: Partial<Express.Multer.File> = {}): Express.Multer.
     originalname: 'selfie.jpg',
     encoding: '7bit',
     mimetype: 'image/jpeg',
-    size: 1024,
-    buffer: Buffer.from('jpeg-data'),
+    size: VALID_JPEG_BUFFER.length,
+    buffer: VALID_JPEG_BUFFER,
     stream: undefined as never,
     destination: '',
     filename: '',
@@ -41,6 +44,12 @@ describe('AttendanceService (D1 security & validation)', () => {
     branchId: 'branch-a',
     role: 'SUPERVISOR',
     name: 'Supervisor A',
+  };
+  const mainAdmin: AuthUser = {
+    id: 'admin-1',
+    branchId: 'branch-a',
+    role: 'MAIN_ADMIN',
+    name: 'Owner',
   };
 
   function createService(prismaOverrides: Record<string, unknown> = {}) {
@@ -102,7 +111,7 @@ describe('AttendanceService (D1 security & validation)', () => {
     const storage = {
       uploadPrivateObject: jest.fn().mockResolvedValue({ key: 'selfies/test.jpg' }),
       getSignedUrl: jest.fn().mockResolvedValue('/api/v1/files/signed?key=selfies/test.jpg'),
-      deleteObject: jest.fn(),
+      deleteObject: jest.fn().mockResolvedValue(undefined),
     } as unknown as StorageService;
     const face = {
       verify: jest.fn().mockResolvedValue({ status: 'SKIPPED', provider: 'demo-stub' }),
@@ -116,13 +125,47 @@ describe('AttendanceService (D1 security & validation)', () => {
     };
   }
 
+  it('succeeds on normal inside-geofence check-in with valid JPEG and mock_flag=false', async () => {
+    const { service, prisma, storage, audit } = createService();
+    (prisma.attendance.create as jest.Mock).mockResolvedValueOnce({
+      id: 'att-ok-1',
+      userId: driverA.id,
+      verification: VerificationStatus.PENDING,
+      dayStatus: AttendanceDayStatus.PRESENT,
+      checkInSelfieKey: 'selfies/2026-12-11/driver-a-in.jpg',
+      checkOutSelfieKey: null,
+      checkInDistanceM: 0,
+    });
+
+    const result = await service.checkIn(
+      driverA,
+      {
+        lat: 18.5204,
+        lng: 73.8567,
+        accuracy: 12,
+        mock_flag: false,
+        device_id: 'pwa-dev-1',
+        idem_key: 'idem-happy-1',
+      },
+      makeFile(),
+    );
+
+    expect(result.id).toBe('att-ok-1');
+    expect(result.verification).toBe(VerificationStatus.PENDING);
+    expect(result.checkInSelfieUrl).toContain('/api/v1/files/signed');
+    expect(storage.uploadPrivateObject).toHaveBeenCalledTimes(1);
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'ATTENDANCE_CHECK_IN' }),
+    );
+  });
+
   it('rejects check-in outside geofence radius (500m away) with 422 OUTSIDE_GEOFENCE', async () => {
     const { service } = createService();
     await expect(
       service.checkIn(
         driverA,
         {
-          lat: 18.5254, // ~555m north
+          lat: 18.5254,
           lng: 73.8567,
           accuracy: 15,
           mock_flag: false,
@@ -170,7 +213,7 @@ describe('AttendanceService (D1 security & validation)', () => {
     ).rejects.toThrow(UnprocessableEntityException);
   });
 
-  it('rejects non-image selfie MIME and > 5 MB file', async () => {
+  it('rejects non-image MIME, spoofed magic bytes, and > 5 MB file', async () => {
     const { service } = createService();
 
     await expect(
@@ -197,6 +240,21 @@ describe('AttendanceService (D1 security & validation)', () => {
           accuracy: 10,
           mock_flag: false,
           device_id: 'dev-1',
+          idem_key: 'idem-magic-1',
+        },
+        makeFile({ mimetype: 'image/jpeg', buffer: Buffer.from('not-a-real-jpeg') }),
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.checkIn(
+        driverA,
+        {
+          lat: 18.5204,
+          lng: 73.8567,
+          accuracy: 10,
+          mock_flag: false,
+          device_id: 'dev-1',
           idem_key: 'idem-size-1',
         },
         makeFile({ size: MAX_SELFIE_BYTES + 1 }),
@@ -204,13 +262,13 @@ describe('AttendanceService (D1 security & validation)', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('maps Prisma P2002 unique violation on check-in to 409 ALREADY_CHECKED_IN (never 500)', async () => {
+  it('cleans up uploaded selfie and maps Prisma P2002 to 409 ALREADY_CHECKED_IN', async () => {
     const p2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint', {
       code: 'P2002',
       clientVersion: '6.19.3',
     });
 
-    const { service } = createService({
+    const { service, storage } = createService({
       attendance: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockRejectedValue(p2002),
@@ -231,6 +289,197 @@ describe('AttendanceService (D1 security & validation)', () => {
         makeFile(),
       ),
     ).rejects.toThrow(ConflictException);
+    expect(storage.deleteObject).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns ATTENDANCE_ALREADY_EXISTS when today row exists without checkInAt (leave/manual)', async () => {
+    const { service } = createService({
+      attendance: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce(null) // idempotency lookup
+          .mockResolvedValueOnce({ id: 'att-leave', checkInAt: null }),
+      },
+    });
+
+    try {
+      await service.checkIn(
+        driverA,
+        {
+          lat: 18.5204,
+          lng: 73.8567,
+          accuracy: 10,
+          mock_flag: false,
+          device_id: 'dev-1',
+          idem_key: 'idem-leave-1',
+        },
+        makeFile(),
+      );
+      fail('Expected ConflictException');
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConflictException);
+      expect((err as ConflictException).getResponse()).toMatchObject({
+        code: 'ATTENDANCE_ALREADY_EXISTS',
+      });
+    }
+  });
+
+  it('blocks check-out on a REJECTED row and resets APPROVED -> PENDING on check-out with audit log', async () => {
+    const { service: rejectedSvc } = createService({
+      attendance: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({
+            id: 'att-rej',
+            userId: driverA.id,
+            checkInAt: new Date(Date.now() - 5 * 3600 * 1000),
+            checkOutAt: null,
+            verification: VerificationStatus.REJECTED,
+          }),
+      },
+    });
+
+    await expect(
+      rejectedSvc.checkOut(
+        driverA,
+        {
+          lat: 18.5204,
+          lng: 73.8567,
+          accuracy: 10,
+          mock_flag: false,
+          device_id: 'dev-1',
+          idem_key: 'idem-out-rej',
+        },
+        makeFile(),
+      ),
+    ).rejects.toThrow(ConflictException);
+
+    const { service: approvedSvc, prisma, audit } = createService({
+      attendance: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({
+            id: 'att-app',
+            userId: driverA.id,
+            checkInAt: new Date(Date.now() - 2 * 3600 * 1000),
+            checkOutAt: null,
+            dayStatus: AttendanceDayStatus.PRESENT,
+            verification: VerificationStatus.APPROVED,
+            verifiedBy: 'sup-a',
+            verifiedAt: new Date(),
+          }),
+        update: jest.fn().mockResolvedValue({
+          id: 'att-app',
+          dayStatus: AttendanceDayStatus.HALF_DAY,
+          verification: VerificationStatus.PENDING,
+          verifiedBy: null,
+          verifiedAt: null,
+          rejectReason: null,
+          checkInSelfieKey: 'selfies/in.jpg',
+          checkOutSelfieKey: 'selfies/out.jpg',
+          checkOutDistanceM: 0,
+        }),
+      },
+    });
+
+    const outRes = await approvedSvc.checkOut(
+      driverA,
+      {
+        lat: 18.5204,
+        lng: 73.8567,
+        accuracy: 10,
+        mock_flag: false,
+        device_id: 'dev-1',
+        idem_key: 'idem-out-app',
+      },
+      makeFile(),
+    );
+
+    expect(outRes.verification).toBe(VerificationStatus.PENDING);
+    expect(prisma.attendance.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          verification: VerificationStatus.PENDING,
+          verifiedBy: null,
+          verifiedAt: null,
+          rejectReason: null,
+        }),
+      }),
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'ATTENDANCE_VERIFICATION_RESET' }),
+    );
+  });
+
+  it('forbids self-approval in verify, bulkVerify, and createManual for non-MAIN_ADMIN (403)', async () => {
+    const { service, prisma } = createService({
+      attendance: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'att-sup',
+          verification: VerificationStatus.PENDING,
+          rejectReason: null,
+          user: { id: supervisorA.id, branchId: supervisorA.branchId },
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'att-drv',
+            verification: VerificationStatus.PENDING,
+            user: { id: driverA.id, branchId: supervisorA.branchId },
+          },
+          {
+            id: 'att-sup',
+            verification: VerificationStatus.PENDING,
+            user: { id: supervisorA.id, branchId: supervisorA.branchId },
+          },
+        ]),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+      },
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: supervisorA.id,
+          branchId: supervisorA.branchId,
+        }),
+      },
+    });
+
+    await expect(
+      service.verify(supervisorA, 'att-sup', { status: 'APPROVED' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.attendance.update).not.toHaveBeenCalled();
+
+    await expect(
+      service.bulkVerify(supervisorA, { ids: ['att-drv', 'att-sup'], status: 'APPROVED' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.attendance.updateMany).not.toHaveBeenCalled();
+
+    await expect(
+      service.createManual(supervisorA, {
+        userId: supervisorA.id,
+        date: getIstDateString(new Date()),
+        dayStatus: AttendanceDayStatus.PRESENT,
+        reason: 'Supervisor trying to self-mark attendance',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    // MAIN_ADMIN is exempt
+    (prisma.attendance.update as jest.Mock).mockResolvedValueOnce({
+      id: 'att-admin',
+      verification: VerificationStatus.APPROVED,
+      checkInSelfieKey: null,
+      checkOutSelfieKey: null,
+    });
+    (prisma.attendance.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: 'att-admin',
+      verification: VerificationStatus.PENDING,
+      rejectReason: null,
+      user: { id: mainAdmin.id, branchId: mainAdmin.branchId },
+    });
+    await expect(
+      service.verify(mainAdmin, 'att-admin', { status: 'APPROVED' }),
+    ).resolves.toMatchObject({ verification: VerificationStatus.APPROVED });
   });
 
   it('forbids Branch A supervisor verifying a Branch B attendance row (403)', async () => {
@@ -276,7 +525,6 @@ describe('AttendanceService (D1 security & validation)', () => {
       service.bulkVerify(supervisorA, { ids: ['att-a1', 'att-b1'], status: 'APPROVED' }),
     ).rejects.toThrow(ForbiddenException);
 
-    // Crucial: zero updates and zero transaction mutations happened!
     expect(updateMany).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -311,7 +559,10 @@ describe('AttendanceService (D1 security & validation)', () => {
     expect(prisma.auditLog.createMany).toHaveBeenCalledTimes(1);
   });
 
-  it('forbids manual attendance across branches (403) and logs audit when same branch', async () => {
+  it('rejects createManual for future IST date and cross-branch target user', async () => {
+    const futureUtc = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    const futureIst = getIstDateString(futureUtc);
+
     const { service, prisma, audit } = createService({
       user: {
         findFirst: jest.fn().mockResolvedValue({ id: 'driver-b', branchId: 'branch-b' }),
@@ -320,10 +571,19 @@ describe('AttendanceService (D1 security & validation)', () => {
 
     await expect(
       service.createManual(supervisorA, {
-        userId: 'driver-b',
-        date: '2026-12-11',
+        userId: driverA.id,
+        date: futureIst,
         dayStatus: AttendanceDayStatus.PRESENT,
-        reason: 'Battery dead',
+        reason: 'Trying to mark future date manually',
+      }),
+    ).rejects.toThrow(UnprocessableEntityException);
+
+    await expect(
+      service.createManual(supervisorA, {
+        userId: 'driver-b',
+        date: getIstDateString(new Date()),
+        dayStatus: AttendanceDayStatus.PRESENT,
+        reason: 'Cross branch manual attempt',
       }),
     ).rejects.toThrow(ForbiddenException);
     expect(prisma.attendance.upsert).not.toHaveBeenCalled();
@@ -335,16 +595,16 @@ describe('AttendanceService (D1 security & validation)', () => {
     (prisma.attendance.upsert as jest.Mock).mockResolvedValueOnce({
       id: 'att-manual-1',
       dayStatus: AttendanceDayStatus.PRESENT,
-      manualReason: 'Battery dead',
+      manualReason: 'Phone battery dead verified at depot',
       checkInSelfieKey: null,
       checkOutSelfieKey: null,
     });
 
     const res = await service.createManual(supervisorA, {
       userId: 'driver-a',
-      date: '2026-12-11',
+      date: getIstDateString(new Date()),
       dayStatus: AttendanceDayStatus.PRESENT,
-      reason: 'Battery dead',
+      reason: 'Phone battery dead verified at depot',
     });
     expect(res.id).toBe('att-manual-1');
     expect(audit.log).toHaveBeenCalledWith(

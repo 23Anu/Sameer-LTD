@@ -59,4 +59,9 @@ This file records design choices made during implementation where specs leave de
   - Admin Web: sidebar + table-first layout, minimal color palette, larger readable typography (`bada font`).
   - Empty states and error messages localized across all 3 languages (`en`, `hi`, `mr`).
 
+## 8. Auth, Proxy & Payroll-Lock Notes (D1 Review Round 3)
+- **Access token deactivation window (`15m`):** JWT access tokens carry `role` and `branchId` for `JWT_ACCESS_TTL` (`15m`) without hitting the database on every request. If a user is deactivated mid-window, access expires within 15 minutes and `refresh()` immediately blocks token rotation (`isActive` / `deletedAt` checked). Acceptable for demo.
+- **Reverse proxy rate limiting (`TRUST_PROXY=1`):** Express `app.set('trust proxy', 1)` is enabled via `TRUST_PROXY` env var so per-IP login throttling uses `X-Forwarded-For` behind Render/Vercel proxies. (Set `TRUST_PROXY=1` in D8 deploy env.)
+- **`// TODO(D5)` Locked payroll guard:** `AttendanceService.createManual()` must reject manual edits once payroll for that month/branch is `LOCKED` (to be wired in **D5** when `PayrollRun` exists).
+
 

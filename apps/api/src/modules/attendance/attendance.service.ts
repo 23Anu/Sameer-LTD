@@ -79,7 +79,7 @@ export class AttendanceService {
       return this.attachSignedSelfies(idempotentMatch);
     }
 
-    // Validate selfie upload (non-image mime or > 5 MB rejected)
+    // Validate selfie upload (MIME, <= 5 MB, and magic bytes)
     const ext = this.validateSelfieFile(file);
 
     // 2. Device ID check (log in demo mode, do not block)
@@ -99,10 +99,16 @@ export class AttendanceService {
     const existingToday = await this.prisma.attendance.findUnique({
       where: { userId_date: { userId: actor.id, date: istDate } },
     });
-    if (existingToday && existingToday.checkInAt) {
+    if (existingToday) {
+      if (existingToday.checkInAt) {
+        throw new ConflictException({
+          code: 'ALREADY_CHECKED_IN',
+          message: 'Already checked in today',
+        });
+      }
       throw new ConflictException({
-        code: 'ALREADY_CHECKED_IN',
-        message: 'Already checked in today',
+        code: 'ATTENDANCE_ALREADY_EXISTS',
+        message: 'Attendance record already exists for today (leave or manual entry)',
       });
     }
 
@@ -136,7 +142,7 @@ export class AttendanceService {
     // 8. Face verification hook (SKIPPED in demo)
     const faceResult = await this.faceVerificationService.verify(selfieKey);
 
-    // 9. Insert attendance handling P2002 unique violations cleanly
+    // 9. Insert attendance handling P2002 unique violations cleanly & cleaning orphan upload
     let record: Attendance;
     try {
       record = await this.prisma.attendance.create({
@@ -160,12 +166,23 @@ export class AttendanceService {
         },
       });
     } catch (error) {
+      await this.storageService.deleteObject(selfieKey).catch(() => undefined);
+
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const retryByIdem = await this.prisma.attendance.findUnique({
           where: { checkInIdemKey: dto.idem_key },
         });
         if (retryByIdem && retryByIdem.userId === actor.id) {
           return this.attachSignedSelfies(retryByIdem);
+        }
+        const concurrentRow = await this.prisma.attendance.findUnique({
+          where: { userId_date: { userId: actor.id, date: istDate } },
+        });
+        if (concurrentRow && !concurrentRow.checkInAt) {
+          throw new ConflictException({
+            code: 'ATTENDANCE_ALREADY_EXISTS',
+            message: 'Attendance record already exists for today (leave or manual entry)',
+          });
         }
         throw new ConflictException({
           code: 'ALREADY_CHECKED_IN',
@@ -232,6 +249,13 @@ export class AttendanceService {
         message: 'Cannot check out before checking in today',
       });
     }
+    if (existingToday.verification === VerificationStatus.REJECTED) {
+      throw new ConflictException({
+        code: 'ATTENDANCE_REJECTED',
+        message:
+          'Cannot check out on a rejected attendance record; ask your supervisor for manual attendance',
+      });
+    }
     if (existingToday.checkOutAt) {
       throw new ConflictException({
         code: 'ALREADY_CHECKED_OUT',
@@ -244,6 +268,7 @@ export class AttendanceService {
       now,
       existingToday.dayStatus,
     );
+    const wasAlreadyVerified = existingToday.verification !== VerificationStatus.PENDING;
 
     const selfieKey = `selfies/${istDateStr}/${actor.id}-out-${now.getTime()}.${ext}`;
     await this.storageService.uploadPrivateObject({
@@ -265,9 +290,19 @@ export class AttendanceService {
           checkOutDistanceM: Math.round(closest.distanceM * 100) / 100,
           checkOutIdemKey: dto.idem_key,
           dayStatus: updatedDayStatus,
+          ...(wasAlreadyVerified
+            ? {
+                verification: VerificationStatus.PENDING,
+                verifiedBy: null,
+                verifiedAt: null,
+                rejectReason: null,
+              }
+            : {}),
         },
       });
     } catch (error) {
+      await this.storageService.deleteObject(selfieKey).catch(() => undefined);
+
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const retryByIdem = await this.prisma.attendance.findUnique({
           where: { checkOutIdemKey: dto.idem_key },
@@ -281,6 +316,28 @@ export class AttendanceService {
         });
       }
       throw error;
+    }
+
+    if (wasAlreadyVerified) {
+      await this.auditService.log({
+        actorId: actor.id,
+        action: 'ATTENDANCE_VERIFICATION_RESET',
+        entity: 'attendance',
+        entityId: updated.id,
+        before: {
+          verification: existingToday.verification,
+          verifiedBy: existingToday.verifiedBy,
+          verifiedAt: existingToday.verifiedAt,
+          dayStatus: existingToday.dayStatus,
+        },
+        after: {
+          verification: VerificationStatus.PENDING,
+          verifiedBy: null,
+          verifiedAt: null,
+          dayStatus: updated.dayStatus,
+        },
+        ip: ip ?? null,
+      });
     }
 
     await this.auditService.log({
@@ -421,6 +478,7 @@ export class AttendanceService {
     }
 
     assertBranchAccess(actor, existing.user.branchId);
+    this.assertNotSelfAttendanceAction(actor, existing.user.id);
 
     const now = new Date();
     const updated = await this.prisma.attendance.update({
@@ -467,9 +525,10 @@ export class AttendanceService {
       });
     }
 
-    // 2. Check branch access for EVERY id BEFORE updating any row
+    // 2. Check branch access AND non-self-approval for EVERY id BEFORE updating any row
     for (const row of rows) {
       assertBranchAccess(actor, row.user.branchId);
+      this.assertNotSelfAttendanceAction(actor, row.user.id);
     }
 
     // 3. Perform all updates + audit logs inside one transaction
@@ -508,6 +567,17 @@ export class AttendanceService {
   }
 
   async createManual(actor: AuthUser, dto: ManualAttendanceDto, ip?: string) {
+    const istDateStr = dto.date.slice(0, 10);
+    const todayIstStr = getIstDateString(new Date());
+    if (istDateStr > todayIstStr) {
+      throw new UnprocessableEntityException({
+        code: 'FUTURE_DATE_NOT_ALLOWED',
+        message: 'Manual attendance cannot be marked for a future IST date',
+      });
+    }
+
+    // TODO(D5): block manual attendance edits once payroll for that month is LOCKED
+
     const targetUser = await this.prisma.user.findFirst({
       where: { id: dto.userId, deletedAt: null },
       select: { id: true, branchId: true },
@@ -520,8 +590,8 @@ export class AttendanceService {
     }
 
     assertBranchAccess(actor, targetUser.branchId);
+    this.assertNotSelfAttendanceAction(actor, targetUser.id);
 
-    const istDateStr = dto.date.slice(0, 10);
     const istDate = new Date(`${istDateStr}T00:00:00.000Z`);
     const now = new Date();
 
@@ -580,6 +650,15 @@ export class AttendanceService {
     return this.attachSignedSelfies(record);
   }
 
+  private assertNotSelfAttendanceAction(actor: AuthUser, targetUserId: string): void {
+    if (actor.role !== 'MAIN_ADMIN' && actor.id === targetUserId) {
+      throw new ForbiddenException({
+        code: 'SELF_APPROVAL_FORBIDDEN',
+        message: 'You cannot verify or manually mark your own attendance',
+      });
+    }
+  }
+
   private validateSelfieFile(file: Express.Multer.File | undefined): string {
     if (!file || !file.buffer || file.buffer.length === 0) {
       throw new BadRequestException({
@@ -600,14 +679,49 @@ export class AttendanceService {
       });
     }
 
-    switch (file.mimetype) {
-      case 'image/png':
-        return 'png';
-      case 'image/webp':
-        return 'webp';
-      default:
-        return 'jpg';
+    const buf = file.buffer;
+    if (file.mimetype === 'image/jpeg') {
+      const isJpeg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      if (!isJpeg) {
+        throw new BadRequestException({
+          code: 'INVALID_FILE_CONTENT',
+          message: 'File content does not match JPEG magic bytes',
+        });
+      }
+      return 'jpg';
     }
+
+    if (file.mimetype === 'image/png') {
+      const isPng =
+        buf.length >= 8 &&
+        buf[0] === 0x89 &&
+        buf[1] === 0x50 &&
+        buf[2] === 0x4e &&
+        buf[3] === 0x47 &&
+        buf[4] === 0x0d &&
+        buf[5] === 0x0a &&
+        buf[6] === 0x1a &&
+        buf[7] === 0x0a;
+      if (!isPng) {
+        throw new BadRequestException({
+          code: 'INVALID_FILE_CONTENT',
+          message: 'File content does not match PNG magic bytes',
+        });
+      }
+      return 'png';
+    }
+
+    const isWebp =
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (!isWebp) {
+      throw new BadRequestException({
+        code: 'INVALID_FILE_CONTENT',
+        message: 'File content does not match WEBP magic bytes',
+      });
+    }
+    return 'webp';
   }
 
   private async handleDeviceBinding(userId: string, deviceId: string): Promise<void> {

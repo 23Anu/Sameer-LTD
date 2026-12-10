@@ -1,17 +1,23 @@
 import { RequestMethod, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
   app.useLogger(app.get(Logger));
 
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3001);
+  const trustProxy = configService.get<number>('TRUST_PROXY', 1);
+  if (trustProxy > 0) {
+    app.set('trust proxy', trustProxy);
+  }
+
   const corsOrigins = configService
     .get<string>('CORS_ORIGINS', 'http://localhost:3000')
     .split(',')

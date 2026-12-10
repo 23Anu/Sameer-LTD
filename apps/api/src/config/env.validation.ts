@@ -25,6 +25,7 @@ export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().positive().default(3001),
+    TRUST_PROXY: z.coerce.number().int().min(0).default(1),
     APP_TIMEZONE: z.string().default('Asia/Kolkata'),
     CORS_ORIGINS: z.string().default('http://localhost:3000'),
     DEMO_MODE: booleanFlag(true),
