@@ -64,4 +64,9 @@ This file records design choices made during implementation where specs leave de
 - **Reverse proxy rate limiting (`TRUST_PROXY=1`):** Express `app.set('trust proxy', 1)` is enabled via `TRUST_PROXY` env var so per-IP login throttling uses `X-Forwarded-For` behind Render/Vercel proxies. (Set `TRUST_PROXY=1` in D8 deploy env.)
 - **`// TODO(D5)` Locked payroll guard:** `AttendanceService.createManual()` must reject manual edits once payroll for that month/branch is `LOCKED` (to be wired in **D5** when `PayrollRun` exists).
 
+## 9. Pune Seed & Preview Strategy (D2 / 07_DESIGN_NOTES.md)
+- **City is Pune (owner decision in `REVIEW.md` Round 5):** Branches remain `Pune East` and `Pune West`, plates `MH12AB*`, coordinates around `18.52, 73.86`, and shift `06:30–14:30` (so `<4h` `HALF_DAY` is not triggered). Figma's Indore/MP 09/07:00-09:30 labels were placeholders.
+- **School/bus distribution:** 10 schools (5 per branch) with `3,3,2,2,2,2,2,2,1,1 = 20` buses and 1 driver per route.
+- **Preview-only Fee/Fleet placeholders:** `apps/web/src/lib/preview-data.ts` holds illustrative Pending Fees KPI and per-school Due amounts (`Preview` pill + `"Illustrative data for this preview"`) with zero student rows in Neon DB.
+
 

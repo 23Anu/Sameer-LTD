@@ -12,9 +12,12 @@ import { validateEnv } from './config/env.validation';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { BranchesModule } from './modules/branches/branches.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { FilesModule } from './modules/files/files.module';
 import { GeofencesModule } from './modules/geofences/geofences.module';
 import { HealthModule } from './modules/health/health.module';
+import { SchoolsModule } from './modules/schools/schools.module';
 import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './prisma/prisma.module';
 
@@ -56,6 +59,9 @@ import { PrismaModule } from './prisma/prisma.module';
     HealthModule,
     AuthModule,
     UsersModule,
+    BranchesModule,
+    SchoolsModule,
+    DashboardModule,
     GeofencesModule,
     AttendanceModule,
     FilesModule,

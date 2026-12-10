@@ -4,13 +4,17 @@
   "private": true,
   "workspaces": [
     "apps/api",
+    "apps/web",
     "packages/*"
   ],
   "scripts": {
     "dev:api": "npm --workspace=apps/api run start:dev",
-    "build": "npm --workspace=apps/api run build",
-    "lint": "npm --workspace=apps/api run lint",
-    "typecheck": "npm --workspace=apps/api run typecheck",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "build": "npm --workspace=apps/api run build && npm --workspace=apps/web run build",
+    "build:api": "npm --workspace=apps/api run build",
+    "build:web": "npm --workspace=apps/web run build",
+    "lint": "npm --workspace=apps/api run lint && npm --workspace=apps/web run lint",
+    "typecheck": "npm --workspace=apps/api run typecheck && npm --workspace=apps/web run typecheck",
     "test": "npm --workspace=apps/api test",
     "prisma:generate": "npm --workspace=apps/api run prisma:generate",
     "prisma:validate": "npm --workspace=apps/api run prisma:validate",

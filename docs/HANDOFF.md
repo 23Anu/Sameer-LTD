@@ -1,97 +1,93 @@
 # Project Handoff — Sameer Travels STFMS (Client Demo Showcase)
 
-**Last Updated:** 2026-12-11 (Milestone D1 — Post Review Round 3 Fixes Complete)  
-**Active Milestone Order:** `D0 -> D1 -> D2 -> D3 -> D4 -> D5 -> D7 -> D8` *(D6 deferred; schema tables kept, UI hidden)*
+**Last Updated:** 2026-12-11 (Milestone D2 Complete)  
+**Active Milestone Order:** `D0 -> D1 -> D2 -> D3 -> D4 -> D5 -> D7 -> D8` *(D6 deferred; schema tables kept, Preview pill used for illustrative fee figures per `07_DESIGN_NOTES.md`)*
 
 ---
 
 ## Done
-- **D0 (Foundation):** Monorepo, 31-table Prisma schema (`@db.Timestamptz(3)` timestamps + `@db.Date` IST dates), Neon migration `20261210200640_init`, idempotent students-free seed (`47` users, `10` schools, `20` buses/routes), `GET /health` (PostgreSQL-only), Swagger (`/api/docs`), `AllExceptionsFilter` (`{ code, message, details }`), `AuditService`, `env.validation.ts`.
-- **D1 (Core API + Review Round 3 Fixes):**
-  - **BLOCKER 1 Fixed (`PunchAttendanceDto.mock_flag`):** Changed `@Transform` to read raw `obj.mock_flag` before `enableImplicitConversion` turns `'false'` into `true`. Tested with `main.ts` `ValidationPipe` options (`'false' => false`, `'true' => true`, `'maybe'` rejected) plus happy-path inside-geofence check-in test.
-  - **MUST FIX 2 (Self-Approval Blocked):** Added `assertNotSelfAttendanceAction()` blocking `actor.id === targetUserId` for all roles below `MAIN_ADMIN` in `verify`, `bulkVerify` (checked for EVERY ID before updating any row), and `createManual`.
-  - **MUST FIX 3 (Check-Out After Approval/Rejection):** `checkOut()` blocks punches on `REJECTED` rows (`409 ATTENDANCE_REJECTED`), and resets `APPROVED` -> `PENDING` (clearing `verifiedBy`, `verifiedAt`, `rejectReason`) with an `ATTENDANCE_VERIFICATION_RESET` audit log.
-  - **MUST FIX 4 (`createManual` Hardening):** Rejects future IST dates (`422 FUTURE_DATE_NOT_ALLOWED`), enforces `@MinLength(10)` on `reason`, and adds `// TODO(D5)` guard note in `attendance.service.ts` and `DECISIONS.md` for locked payroll months.
-  - **MUST FIX 5 (Trust Proxy):** Enabled `app.set('trust proxy', 1)` via `TRUST_PROXY=1` in `main.ts`, `env.validation.ts`, and `.env.example` so per-IP throttling uses proxy headers on Render/Vercel.
-  - **SHOULD FIX (All 4 Applied):**
-    - Magic-byte verification for selfies (JPEG `FF D8 FF`, PNG `89 50 4E 47`, WEBP `RIFF....WEBP`) + deletes uploaded file if DB write fails.
-    - Atomic `refresh()` token rotation (`updateMany({ where: { id, revokedAt: null } })` failing on `count === 0`).
-    - Distinct `ATTENDANCE_ALREADY_EXISTS` (`409`) when a non-check-in row (leave/manual) already exists for today.
-    - Documented `15m` access-token deactivation window in `DECISIONS.md`.
-  - **Core Modules:** `AuthModule` (`login`, `otp/request`, `otp/verify`, `demo-login`, `refresh`, `logout`, `me`), `UsersModule` (`GET /users`, `GET /users/:id`, `POST /users/:id/device/approve`), `GeofencesModule` (`haversineDistanceMeters`, CRUD, `POST /users/:id/geofences`), `AttendanceModule`, `FilesModule` (`LocalDiskStorageService` + HMAC `timingSafeEqual` + traversal guard).
+- **D0 & D1 (Foundation + Core API):** Prisma 31-table schema (`@db.Timestamptz(3)` + `@db.Date` IST), Neon DB, Auth (`login`, `otp/request`, `otp/verify`, `demo-login`, atomic `refresh`, `logout`, `me`), `UsersModule`, `GeofencesModule`, `AttendanceModule` (`check-in`, `check-out`, `verify`, `bulk-verify`, `manual`), `FilesModule` (`LocalDiskStorageService` + HMAC `timingSafeEqual` + traversal guard).
+- **D2 — Seed Update (Pune, per Owner Decision in `REVIEW.md` Round 5):**
+  - Updated `apps/api/prisma/seed.ts` (idempotent, verified twice on Neon):
+    - Branches: `Pune East`, `Pune West` (`MH12AB*` plates, Pune coordinates `~18.52, 73.86`, `06:30–14:30` shift).
+    - 10 Schools (5 per branch) with exact bus distribution `(3,3,2,2,2,2,2,2,1,1 = 20)` and 1 driver per route: `Anuj School`, `Silver Oak Academy`, `Pune Central School`, `Lotus Valley School`, `Sunrise Public School`, `Greenfield Academy`, `Vidya Niketan`, `Horizon International`, `Sharda Vidya Mandir`, `Little Steps School`.
+    - 40 Indian staff including `Ravi Sharma` (Driver #1), `Imran Khan`, `Mahesh Verma`.
+    - Document alerts seeded relative to IST date: `Ravi Sharma` license overdue (`-5d`), `MH12AB1230` insurance (`+3d`), `Imran Khan` license (`+7d`), `MH12AB1231` insurance (`+14d`), `Mahesh Verma` license (`+22d`), `MH12AB1232` fitness (`+90d`).
+    - 25 days of attendance history + today's `PENDING`/`APPROVED`/`REJECTED` rows + 2 approved leaves today; `0` students seeded.
+- **D2 — Backend APIs (`apps/api/src/modules/`):**
+  - `GET /api/v1/branches` (`BranchesController`): branch list scoped by role.
+  - `GET /api/v1/dashboard/summary` (`DashboardModule`): role & branch-scoped (`assertBranchAccess`) KPIs (`staffPresentToday`, `staffTotal`, `pendingVerifications`, `leavesToday`, `docsExpiring30d`), school cards (`busCount`, `staffCount`), and resolved `documentAlerts`. No fee data.
+  - `GET /api/v1/schools`, `GET /api/v1/schools/:id/overview` (`SchoolsModule`): branch-scoped (`assertBranchAccess` on both list filter & entity lookup), returning routes, buses, and assigned staff.
+  - Added unit tests (`schools.service.spec.ts`, `dashboard.service.spec.ts`) verifying `403 FORBIDDEN_BRANCH` on cross-branch queries/entities.
+- **D2 — Admin Web (`apps/web/`):**
+  - Next.js 14 App Router + Tailwind + CSS variables matching `07_DESIGN_NOTES.md` tokens (`#1d4ed8` primary, `#eaf0ff` soft, `#f8fafc` bg, `#ffffff` surface, `#e2e8f0` border, `#0f172a` text, `#64748b` muted, success/warning/danger chips).
+  - Self-hosted `@fontsource/inter` + `@fontsource/noto-sans-devanagari` (`line-height: 1.5`) so English, Hindi (`hi`), and Marathi (`mr`) render crisply offline and online.
+  - `next-intl` wired from day 1 (`messages/en.json`, `hi.json`, `mr.json`), `STFMS_LOCALE` cookie, `EN | हिं | मरा` switcher on Login and Admin top bar, IST dates, `en-IN` numbers/currency, localized status chips & API error banners, zero hardcoded UI strings.
+  - Screens:
+    - **W0 Login (`/login`):** Email/password form + Quick Demo Login buttons (`Main Admin`, `Branch Admin`, `Supervisor`, `Driver`).
+    - **W1 Shell & Dashboard (`/`):** 240px sidebar (`OPERATIONS` & `FLEET & SETTINGS`), Supervisor role hides Dashboard/Schools/Payroll/Settings and lands on `/attendance`; 72px top bar with search, role-aware branch switcher, language switcher, logout; 5 KPI cards + 10 clickable school cards + 344px Document Alerts panel.
+    - **W2 School Detail (`/schools`, `/schools/[id]`):** Overview, Routes, Buses, Staff tabs (live API) + Students & Fees (`Preview` tab).
+    - **W3 Attendance Verification (`/attendance`):** IST date & status filters, signed selfie thumbnails, enlarge modal (selfie + GPS coordinates + device ID + server IST time), bulk approve, reject with mandatory reason modal, manual attendance modal.
+    - **W10 Settings (`/settings`):** Geofences list, interactive coordinate pin pad + lat/lng + radius slider (`20m–500m`), create/update geofence.
+    - **Staff Directory (`/employees`):** Live paginated `GET /users` table.
 
 ---
 
 ## How to Run
 ```powershell
-# 1. Start API (connects to Neon via .env / apps/api/.env)
+# Terminal 1: Start API (port 3001, connects to Neon)
 npm run dev:api
 
-# 2. Run checks & unit tests
-npm run typecheck
-npm run lint
-npm test
-npm run build
+# Terminal 2: Start Web (port 3000)
+npm run dev:web
 ```
-- Health check: `GET http://localhost:3001/health`
+- Admin Web: `http://localhost:3000/login` (use Quick Demo Login buttons)
+- API Health: `http://localhost:3001/health`
 - Swagger UI: `http://localhost:3001/api/docs`
 
 ---
 
 ## Test Output (Real)
-Executed after final D1 Round 3 edits:
+Executed after final D2 edits:
 
 ```text
-> @stfms/api@0.1.0 typecheck
-> tsc --noEmit
-(exit code 0)
+> npm run typecheck
+  @stfms/api tsc --noEmit (exit code 0)
+  @stfms/web tsc --noEmit (exit code 0)
 
-> @stfms/api@0.1.0 lint
-> eslint "src/**/*.ts" "prisma/**/*.ts"
-(exit code 0)
+> npm run lint
+  @stfms/api eslint "src/**/*.ts" "prisma/**/*.ts" (exit code 0)
+  @stfms/web next lint: ✔ No ESLint warnings or errors (exit code 0)
 
-> @stfms/api@0.1.0 test
-> jest
+> npm test (apps/api jest)
+  Test Suites: 15 passed, 15 total
+  Tests:       53 passed, 53 total
+  (Includes new schools.service.spec.ts & dashboard.service.spec.ts)
 
-PASS src/modules/attendance/attendance-rules.util.spec.ts
-PASS src/common/utils/date.util.spec.ts
-PASS src/modules/geofences/haversine.util.spec.ts
-PASS src/common/filters/all-exceptions.filter.spec.ts
-PASS src/modules/geofences/geofences.service.spec.ts
-PASS src/common/providers/local-disk-storage.service.spec.ts
-PASS src/modules/users/users.service.spec.ts
-PASS src/common/guards/guards.spec.ts
-PASS src/modules/health/health.controller.spec.ts
-PASS src/config/env.validation.spec.ts
-PASS src/modules/auth/auth.service.spec.ts
-PASS src/modules/attendance/attendance.service.spec.ts
-PASS src/modules/attendance/dto/attendance.dto.spec.ts
+> npm run build
+  @stfms/api nest build (exit code 0)
+  @stfms/web next build: ✓ Compiled successfully, Generating static pages (15/15) (exit code 0)
 
-Test Suites: 13 passed, 13 total
-Tests:       49 passed, 49 total
-Snapshots:   0 total
-Time:        124.885 s
-
-> @stfms/api@0.1.0 build
-> nest build
-(exit code 0)
+> npm run seed (run twice sequentially against Neon)
+  Run 1: Seed completed: 2 branches (Pune East/West), 10 schools, 20 buses/routes, 40 staff, 6 docs, 1-month attendance + today queue (D6 skipped).
+  Run 2: Seed completed: 2 branches (Pune East/West), 10 schools, 20 buses/routes, 40 staff, 6 docs, 1-month attendance + today queue (D6 skipped).
 ```
 
 ---
 
 ## Stubbed / Preview
-- `StubFaceVerificationService`: returns `SKIPPED` (face match deferred to production).
-- `StubMessageProvider`: masked console stub (`reminders` deferred with D6).
-- `apps/web` (Admin Web + `/staff` multilingual PWA `en/hi/mr`): not yet built (starts in **D2** / **D3**).
+- **Illustrative Preview Data (`apps/web/src/lib/preview-data.ts`):** `Pending fees` KPI and school card `Due` figures are static illustrative values marked with the `Preview` pill (`07_DESIGN_NOTES.md`).
+- **Sidebar Preview / Upcoming Pages:** `/buses`, `/students-fees`, `/reports` (marked `Preview`), `/leaves` (D4), `/payroll` (D5), `/staff` (D3 PWA placeholder), and `Add school` / W10 policies block.
+- `StubFaceVerificationService` (`SKIPPED`), `StubMessageProvider` (console stub).
 
 ---
 
 ## Open Questions
-- None blocking **D2**.
+- None blocking **D3**.
 
 ---
 
 ## Next Milestone
-- **D2: Admin Web Shell + Attendance Verification** (Wait for `"D2 go"` confirmation before starting)
-  - Next.js 14 (`apps/web`) with Tailwind, `shadcn/ui`, `next-intl` (`en`, `hi`, `mr`, `Noto Sans Devanagari`, `en-IN`, IST), language switcher in top bar, sidebar + table-first layout, readable font, minimal palette, localized empty states & errors.
-  - Login with quick demo buttons, Main Dashboard (`W1` — hiding D6 "Pending Fees" KPI & school "Due"), School Detail (`W2` — hiding Students/Fees tabs), Attendance Verification (`W4` — signed selfie thumbnails, enlarge modal + map pin, bulk approve, reject with reason), Geofence settings (`W9`).
+- **D3: Staff PWA (`/staff`, mobile-first)** (Wait for `"D3 go"` confirmation before starting)
+  - Follow `07_DESIGN_NOTES.md` M1–M7 (`M1 Login`, `M2 OTP 123456`, `M3 Home`, `M4 Selfie` via `getUserMedia`, `M5 Submitted`, `M6 Errors`, `M7 History`, `M11 Me` with `EN | हिं | मरा` switcher).
+  - `56px` primary buttons, `54px` bottom nav (`Home`, `Leaves`, `Salary`, `Me`), `navigator.geolocation` live distance, PWA `manifest.webmanifest`, friendly camera/GPS error messages, and end-to-end verification from `/staff` into `/attendance`.
