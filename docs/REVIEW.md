@@ -127,3 +127,17 @@ Do the same check for any other boolean in multipart/query DTOs.
 ## After fixing
 Run lint, typecheck and `npm test`, paste the real output (suite and test counts) in
 HANDOFF.md, push, then STOP. Reviewer will re-check and then say "D2 go".
+
+---
+
+# Review round 4 (commit 36ee235): D1 APPROVED
+
+Verified in the diff: mock_flag now reads the raw `obj` value, self-approval blocked in verify,
+bulk-verify and manual, check-out resets verification and audits it, rejected rows cannot check out,
+future manual dates blocked, reason min 10, trust proxy added, magic-byte checks, orphan upload
+cleanup, atomic refresh rotation, clearer ATTENDANCE_ALREADY_EXISTS.
+(Reviewer still could not run jest locally; results above are from HANDOFF.md.)
+
+## D2: HOLD
+Do NOT start D2 yet. The owner has a Figma design for the UI. D2 will be built to match it.
+Wait for a "D2 go" that includes the Figma link and any design notes.
