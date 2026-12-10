@@ -54,3 +54,25 @@ Verdict: D0 PASS. Fix the items below, then start D1 only after the user confirm
 
 ## Next
 Fix items 1-3, push, update HANDOFF.md, then STOP for confirmation before D1.
+
+---
+
+# Review round 2 (commit 3c5f277): D0 fixes APPROVED
+
+Checked: all 22 timestamp columns are `Timestamptz(3)`, the rest are `@db.Date`, none missed.
+env validation fails on boot in production and has DEMO_MODE tests. BranchScopeGuard is
+fail-closed, and `assertBranchAccess()` exists for entity routes. Students = 0 on Neon.
+
+## D1: GO
+Build D1 exactly as listed under "Next Milestone" in HANDOFF.md plus the "D1 requirements"
+section above. Extra points for this round:
+- Every service method that loads an entity by id must call `assertBranchAccess()` before
+  acting. Add a test per module (verify, bulk-verify, manual attendance).
+- Bulk-verify must check branch access for EVERY id before updating any row, otherwise a
+  Branch A supervisor could approve Branch B rows by mixing ids. Test this explicitly.
+- Staff app sends `device_id`; log it, do not block in demo mode.
+- Login endpoints: throttle (e.g. 5/min per IP), and return the same error for wrong user
+  vs wrong password.
+- Keep the final response shape consistent: `{ code, message, details }` for errors.
+- Run lint, typecheck and tests, include real output in HANDOFF.md, then STOP.
+  Do not start D2 until the reviewer says "D2 go".
